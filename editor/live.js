@@ -243,7 +243,7 @@ async function upload() {
       dialog('Uploaded', [para(place(code) + ' is uploaded. Nothing else to do.'), para('You can go on drawing and upload it again later. The newest one counts.')], [btn('Show uploaded airports', uploads), close('Close')]);
     } catch (e) { busy = go.disabled = false; go.textContent = 'Upload'; bad.textContent = 'Not uploaded: ' + e.message; }
   }, { className: 'primary' });
-  dialog('Upload ' + place(code), [para(`${n} new or changed, ${g} deleted or replaced. Upload it when the airport is ready for the map. No file is saved on your PC.`), row('Your name', name), words, bad], [btn('Save as file', () => { $('dialog').close(); $('install').onclick(); }), btn('Show uploaded airports', uploads), close('Cancel'), go]);
+  dialog('Upload ' + place(code), [para(`${n} new or changed, ${g} deleted or replaced. Upload it when the airport is ready for the map. No file is saved on your PC.`), row('Your name', name), words, bad], [btn('Show uploaded airports', uploads), close('Cancel'), go]);
 }
 async function uploads() {
   try {
@@ -267,7 +267,7 @@ window.HELPER_START = () => {
     await open0(code); const l = L; if (!l || S.code !== l.code || l.code !== code) return; l.ready = true; l.news = true; take(); bar(); tell(); $('saved').textContent = l.lost ? 'No connection' : 'Saved online';
     await offer(l); backup().catch(() => {});
   };
-  $('versions').textContent = 'Older versions'; $('versions').onclick = older; $('install').hidden = true; upButton(upload);
+  $('versions').textContent = 'Older versions'; $('versions').onclick = older; $('install').textContent = 'Save file to PC'; $('install').title = 'A backup of this airport in your Downloads folder'; upButton(upload);
   const css = el('style'); css.textContent = '#keep.team{background:#cdeccf;color:#10331a}#mates{position:absolute;inset:0;overflow:hidden;pointer-events:none}.mate{position:absolute;margin:4px 0 0 4px;padding:1px 6px;border-radius:0 8px 8px 8px;background:var(--c);color:#fff;font-size:12px;white-space:nowrap}'; document.head.append(css);
   $('map').addEventListener('pointermove', () => { moved = true; });
   setInterval(() => { take(); if ($('saved').textContent === 'Draft saved') $('saved').textContent = L && L.lost ? 'No connection' : 'Saved online'; const age = Date.now() - told; if (age > 20000 || moved && age > 1500 && others().length) tell(); }, 400);

@@ -37,7 +37,8 @@ window.HELPER_START = () => { TYPES.net.sub = true;      // automatic taxi route
     if (S.draft) finish(); await save();
     const w = changesOf(base[S.code], S.items), all = [...w.added, ...w.gone], r = realNews(), k = all.filter(i => i.layer === 'real').length, n = w.added.filter(i => i.layer !== 'real').length, g = w.gone.filter(i => i.layer !== 'real').length;
     if (!n && !g && !k) return dialog('Nothing to send yet', [para('You have not changed anything at this airport.')], [close('Close')]);
-    ask('Save file to send', [`${name[0].textContent}: ${n} new or changed, ${g} deleted or replaced.${k ? ' ' + realWords(r) : ''}`, 'One file is saved in your Downloads folder. Send it back to the person who gave you this editor. You can go on drawing and send a newer file later.'], 'Save file', () => {
+    const team = $('install').textContent === 'Save file to PC';      // with the team link the file is only a backup
+    ask($('install').textContent, [`${name[0].textContent}: ${n} new or changed, ${g} deleted or replaced.${k ? ' ' + realWords(r) : ''}`, team ? 'One file is saved in your Downloads folder, as a backup. "Open file" brings it back. For the map, press "Upload airport".' : 'One file is saved in your Downloads folder. Send it back to the person who gave you this editor. You can go on drawing and send a newer file later.'], 'Save file', () => {
       const a = el('a', { href: URL.createObjectURL(new Blob([JSON.stringify({ helvetiaAirport: 1, code: S.code, by: localStorage.helper, time: today(), ...w, blank: AIRPORTS[S.code].blank })], { type: 'application/json' })), download: `${S.code}_${localStorage.helper.replace(/[^\p{L}\p{N}]+/gu, '-')}_${today()}.json` });
       a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 9000);
     });
