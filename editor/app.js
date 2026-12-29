@@ -492,7 +492,7 @@ function drawOld(old, W, H) {
 }
 /* The year menu beside the photo slider: for each airport the years that exist there. Everybody chooses for himself; it changes nothing in the drawing. */
 const yearBox = el('select', { id: 'year', title: 'Older air photos of this airport' }), yearLabel = el('label', {}, 'Year ', yearBox);
-yearBox.style.cssText = 'max-width:170px'; $('photo').closest('label').after(yearLabel);
+yearBox.style.cssText = 'max-width:170px'; $('photo').closest('label').after(yearLabel); document.head.append(el('style', { textContent: '@media (max-width:1180px) { header { flex-wrap:wrap; } }' }));      // narrow windows: a second row instead of buttons outside the page
 yearBox.onchange = () => { S.year = yearBox.value; draw(); refresh(); canvas.focus(); };
 function fillYears() {
   const Y = yearsOf(S.code); S.year = ''; yearLabel.hidden = !Y.length;
