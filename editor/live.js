@@ -9,8 +9,10 @@ if (/[#&]alone\b/.test(location.hash)) delete localStorage.team;
 const TEAM = localStorage.team;
 /* "Request a sign", under the two tabs. The list and the pictures are kept in requests/list and requests/pics of the team. */
 const askButton = go => { const b = btn('Sign missing? Request it', go, { id: 'ask', title: 'Send a picture of a sign, marking or object that is not in the list' }); b.style.cssText = 'display:block;width:calc(100% - 16px);margin:8px 8px 0;padding:5px 8px;border:1px solid var(--accent);border-radius:3px;background:#fff;text-align:center'; $('tabs').after(b); return b; };
+/* "Upload airport", at the top right: the finished drawing goes to sent/files and sent/list of the team, no file on anybody's PC. */
+const upButton = go => { const b = btn('Upload airport', go, { id: 'upload', className: 'primary', title: 'Send this airport for the map, without a file' }); $('install').className = ''; $('install').before(b); return b; };
 if (!DB || !TEAM) {
-  const alone = window.HELPER_START; window.HELPER_START = () => { alone(); askButton(() => dialog('Request a sign', [para('This works with the team link only. Ask the person who gave you this editor for it, then open the editor with that link.')], [close('Close')])); };
+  const alone = window.HELPER_START; window.HELPER_START = () => { alone(); askButton(() => dialog('Request a sign', [para('This works with the team link only. Ask the person who gave you this editor for it, then open the editor with that link.')], [close('Close')])); upButton(() => dialog('Upload this airport', [para('This works with the team link only. Ask the person who gave you this editor for it, then open the editor with that link in this same browser. Your drawing is offered to you there.'), para('Or press "Save file to send" and send the file.')], [close('Close')])); };
   return;
 }
 const me = Math.random().toString(36).slice(2, 10), wait = ms => new Promise(r => setTimeout(r, ms)), solo = window.HELPER, start = window.HELPER_START;
@@ -199,16 +201,16 @@ function askSign() {
     busy = go.disabled = true; go.textContent = 'Sending…'; bad.textContent = '';
     try {
       const id = Date.now() + '-' + me, m = toWorld([canvas.clientWidth / 2, canvas.clientHeight / 2]), r = { n: (localStorage.helper || '').slice(0, 20), a: S.code, x: words.value.trim(), t: { '.sv': 'timestamp' }, e: Math.round(m[0]), o: Math.round(m[1]) };
-      await web('requests/pics/' + id, 'PUT', pic); await web('requests/list/' + id, 'PUT', r); await ring(r, pic).catch(() => {});
+      await web('requests/pics/' + id, 'PUT', pic); await web('requests/list/' + id, 'PUT', r); await ring(`**New sign request** from ${r.n || 'a helper'} at ${r.a}:\n${r.x}`, pic).catch(() => {});
       dialog('Sent', [para('Your request is in the list now. You see there when it is in the editor.')], [btn('Show the list', askList), close('Close')]); count();
     } catch (e) { busy = go.disabled = false; go.textContent = 'Send'; bad.textContent = 'Not sent: ' + e.message; }
   }, { className: 'primary' });
   dialog('Request a sign', [para('For signs, markings or objects that are not in the editor yet. A clear photo or screenshot helps most.'), words, para('Choose a picture, or copy one and press Ctrl+V:'), file, look, bad], [btn('Show the list', askList), close('Cancel'), go]); words.focus();
 }
 /* Also into the Discord channel, when the team has a webhook (requests/hook). */
-async function ring(r, pic) {
+async function ring(text, pic) {
   const hook = await web('requests/hook', 'GET'); if (typeof hook !== 'string' || !/^https:\/\/(discord|discordapp)\.com\/api\/webhooks\/\d+\/[\w-]+$/.test(hook)) return;
-  const f = new FormData(); f.append('payload_json', JSON.stringify({ content: `**New sign request** from ${r.n || 'a helper'} at ${r.a}:\n${r.x}`, allowed_mentions: { parse: [] } })); f.append('files[0]', await (await fetch(pic)).blob(), 'sign.jpg'); await fetch(hook, { method: 'POST', body: f });
+  const f = new FormData(); f.append('payload_json', JSON.stringify({ content: text, allowed_mentions: { parse: [] } })); if (pic) f.append('files[0]', await (await fetch(pic)).blob(), 'sign.jpg'); await fetch(hook, { method: 'POST', body: f });
 }
 const requests = async () => Object.entries(await web('requests/list', 'GET') || {}).filter(([id, r]) => /^\d+-\w+$/.test(id) && r && typeof r === 'object').sort((a, b) => parseInt(b[0]) - parseInt(a[0]));
 async function count() { try { const n = (await requests()).filter(([, r]) => !r.done).length; $('ask').textContent = 'Sign missing? Request it' + (n ? ` (${n} open)` : ''); } catch (e) { /* only the number is missing */ } }
@@ -224,6 +226,37 @@ async function askList() {
   } catch (e) { failed(e); }
 }
 
+/* ---------- upload a finished airport ---------- */
+const place = code => { const o = [...$('airport').options].find(o => o.value === code); return o ? o.textContent : code; };
+async function upload() {
+  if (S.draft) finish(); if (!L || !L.ready || S.code !== L.code) return message('This airport is still loading. Try again in a moment.');
+  const code = S.code, w = changesOf(base[code], S.items), n = w.added.length, g = w.gone.length; let busy = false;
+  if (!n && !g) return dialog('Nothing to upload yet', [para('Nothing is changed at this airport.')], [btn('Show uploaded airports', uploads), close('Close')]);
+  const name = el('input', { type: 'text', value: localStorage.helper || '', maxLength: 20 }), words = el('textarea', { rows: 3, maxLength: 600, placeholder: 'Anything we should know? (not needed)' }), bad = para('');
+  words.style.cssText = 'width:100%;font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:3px;resize:vertical'; words.setAttribute('aria-label', 'Note'); bad.style.color = '#a3161d';
+  const go = btn('Upload', async () => {
+    if (busy) return; if (!name.value.trim()) return name.focus(); busy = go.disabled = true; go.textContent = 'Uploading…'; bad.textContent = ''; localStorage.helper = name.value.trim();
+    try {
+      const id = Date.now() + '-' + me, r = { n: localStorage.helper, a: code, x: words.value.trim(), t: { '.sv': 'timestamp' }, c: n, g };
+      await web('sent/files/' + id, 'PUT', JSON.stringify({ helvetiaAirport: 1, code, by: r.n, time: today(), ...w, blank: AIRPORTS[code].blank })); await web('sent/list/' + id, 'PUT', r);
+      await ring(`**Airport uploaded:** ${place(code)} from ${r.n}, ${n} new or changed, ${g} deleted.${r.x ? '\n' + r.x : ''}`).catch(() => {});
+      dialog('Uploaded', [para(place(code) + ' is uploaded. Nothing else to do.'), para('You can go on drawing and upload it again later. The newest one counts.')], [btn('Show uploaded airports', uploads), close('Close')]);
+    } catch (e) { busy = go.disabled = false; go.textContent = 'Upload'; bad.textContent = 'Not uploaded: ' + e.message; }
+  }, { className: 'primary' });
+  dialog('Upload ' + place(code), [para(`${n} new or changed, ${g} deleted or replaced. Upload it when the airport is ready for the map. No file is saved on your PC.`), row('Your name', name), words, bad], [btn('Save as file', () => { $('dialog').close(); $('install').onclick(); }), btn('Show uploaded airports', uploads), close('Cancel'), go]);
+}
+async function uploads() {
+  try {
+    const R = Object.entries(await web('sent/list', 'GET') || {}).filter(([id, r]) => /^\d+-\w+$/.test(id) && r && typeof r === 'object').sort((a, b) => parseInt(b[0]) - parseInt(a[0])), rows = R.slice(0, 80).map(([id, r]) => {
+      const code = said(r.a).replace(/[^A-Z0-9]/g, ''), who = said(r.n) || 'Somebody', box = el('div'), get = btn('Save as file', async () => { get.disabled = true; try {
+        const a = el('a', { href: URL.createObjectURL(new Blob([await web('sent/files/' + id, 'GET')], { type: 'application/json' })), download: `${code}_${who.replace(/[^\p{L}\p{N}]+/gu, '-')}.json` }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 9000); } catch (e) { failed(e); } get.disabled = false; });
+      const word = para(`${+r.c || 0} new or changed, ${+r.g || 0} deleted. ` + (r.got ? 'Taken over for the map.' : 'Waiting to be taken over.') + (said(r.x) ? '\n' + said(r.x) : '')); word.style.whiteSpace = 'pre-line'; box.style.cssText = 'padding:10px 0;border-top:1px solid var(--line)';
+      box.append(el('b', { textContent: `${place(code)}: ${who}, ${when(parseInt(id))}` }), word, get); return box;
+    }), all = el('div', {}, ...rows); all.style.cssText = 'max-height:60vh;overflow-y:auto';
+    dialog('Uploaded airports', [R.length ? all : para('No airport is uploaded yet.')], [close('Close')]);
+  } catch (e) { failed(e); }
+}
+
 /* ---------- start, called by the editor when everything is loaded ---------- */
 window.HELPER_START = () => {
   const newcomer = !localStorage.helper; if (newcomer) localStorage.helper = '?'; start(); if (newcomer) delete localStorage.helper; askButton(askSign); count();
@@ -234,7 +267,7 @@ window.HELPER_START = () => {
     await open0(code); const l = L; if (!l || S.code !== l.code || l.code !== code) return; l.ready = true; l.news = true; take(); bar(); tell(); $('saved').textContent = l.lost ? 'No connection' : 'Saved online';
     await offer(l); backup().catch(() => {});
   };
-  $('versions').textContent = 'Older versions'; $('versions').onclick = older; $('install').textContent = 'Save as file';
+  $('versions').textContent = 'Older versions'; $('versions').onclick = older; $('install').hidden = true; upButton(upload);
   const css = el('style'); css.textContent = '#keep.team{background:#cdeccf;color:#10331a}#mates{position:absolute;inset:0;overflow:hidden;pointer-events:none}.mate{position:absolute;margin:4px 0 0 4px;padding:1px 6px;border-radius:0 8px 8px 8px;background:var(--c);color:#fff;font-size:12px;white-space:nowrap}'; document.head.append(css);
   $('map').addEventListener('pointermove', () => { moved = true; });
   setInterval(() => { take(); if ($('saved').textContent === 'Draft saved') $('saved').textContent = L && L.lost ? 'No connection' : 'Saved online'; const age = Date.now() - told; if (age > 20000 || moved && age > 1500 && others().length) tell(); }, 400);
