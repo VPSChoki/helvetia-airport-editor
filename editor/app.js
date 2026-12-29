@@ -254,6 +254,11 @@ const HELI = ['15x18m', '17x20m', '23x30m', '34x42m'].map(v => 'stand_' + v + '_
 for (const h of HELI) TYPES[h] = { n: 'Helicopter spot ' + metres(h.slice(6, -8)) + ', no route', g: TAXI, c: BLUE, size: 6, arrow: true, sub: true };
 for (const [id, n, c] of [['taxi_spot_green', 'Taxi centre lights, green', '#27d17c'], ['afb_spot_red', 'Runway end lights, red', '#ff4136'], ['emb_afb_spot_red', 'Runway end lights, red, flush', '#ff4136'], ['afb_spot_red_green', 'Threshold and end lights, green and red', '#27d17c'], ['app_spot_red_inline', 'Approach red, in line', '#ff4136'], ['app_flash_white', 'Approach flash lights', '#fff'],
   ['emb_spot_white_yellow_30m', 'Runway lights, white and yellow, 30 m', '#ffe27a'], ['emb_spot_white_yellow_60m', 'Runway lights, white and yellow, 60 m', '#ffe27a'], ['emb_spot_white_red_30m', 'Runway lights, white and red, 30 m', '#ff9b94'], ['emb_spot_white_red_60m', 'Runway lights, white and red, 60 m', '#ff9b94'], ['emb_spot_red_yellow_30m', 'Runway lights, red and yellow, 30 m', '#ff9d3c'], ['emb_spot_red_yellow_60m', 'Runway lights, red and yellow, 60 m', '#ff9d3c']]) TYPES[id] = { n, g: 'Lights', c, ...(/_[0-9]+m$/.test(id) ? { gap: +/([0-9]+)m$/.exec(id)[1] } : {}) };
+/* Runway lamps as single objects, for distances ED's light lines do not have (they have 30 and 60 m only). */
+const LAMPS = [['white_white', 'White both ways'], ['white_yellow', 'White and yellow'], ['white_red', 'White and red'], ['red_yellow', 'Red and yellow']];
+TYPES.lamp_one = { n: 'Single runway light', g: 'Lights', c: '#fff' };
+TYPES.lamp_row = { n: 'Runway lights, 100 m or your own distance', g: 'Lights', c: '#fff', w: .3, tool: true, cut: [1, 1], icao: 'lamps', hint: 'Draw along the runway edge from the first lamp to the last one, then Enter. The first lamp stands at the start, the others follow in the distance you choose.',
+  q: { every: ['Distance between the lamps, m', 100], kind: ['Colours', 'white_white', LAMPS], turn: ['Colours the other way round', false] } };
 const RUNWAYS = ['20', '25', '30', '45', '50', '60', '65'].map(w => 'runway_' + w + 'm');
 for (const r of RUNWAYS) TYPES[r] = { n: 'Runway for AI planes, ' + metres(r.slice(7)), g: TAXI, c: '#ff9d3c', w: .3, sub: true };
 for (const s of SPOTS) TYPES['stand_' + s] = { n: 'Parking spot ' + metres(s), g: TAXI, c: BLUE, size: 6, arrow: true, sub: true };
@@ -903,6 +908,7 @@ function drawLine(c, t, P, k) {
   c.lineCap = 'butt'; c.lineJoin = 'round';
   if (t.icao) {
     const q = t.q; if (t.icao === 'ladder') { const s = q.w[1] / 2 - .15; for (const o of [-s, s]) stroke(c, parallel(P, o * k), Math.max(1, .3 * k), t.c); stroke(c, P, (q.w[1] - .6) * k, t.c, [.3, .3, .3, q.pair[1]].map(v => v * k)); }
+    else if (t.icao === 'lamps') { const B = beamsOf('obj:emb_spot_' + q.kind[1]), g = q.turn[1] ? 0 : Math.PI; stroke(c, P, 1, '#fff8'); along(P, Math.max(q.every[1] * k, 4), (p, a) => { if (k > .6 && beamsOn()) drawBeams(c, B, p, a + g, beamLength(k)); drawLamp(c, B, p, a + g, Math.max(1.8, Math.min(5, .35 * k)), B[0][1]); }); }
     else if (t.icao === 'dash') stroke(c, P, Math.max(1.2, q.w[1] * k), t.c, [q.dash[1] * k, q.gap[1] * k]);
   } else if (t.hold) {
     for (const [o, d] of holdRows(t)) stroke(c, o ? parallel(P, -o * k) : P, d === 'rungs' ? .52 * k : Math.max(1, TYPES[t.line].w * k), t.c, d === 'rungs' ? [.3 * k, .35 * k, .3 * k, 1.95 * k] : d ? t.cut.map(v => v * k) : undefined);
@@ -2103,6 +2109,9 @@ function icaoItems(it, t) {
     return out;
   }
   const P = path(it), L = lengthOf(P);
+  if (t.icao === 'lamps') {      // as with the light lines: the first colour is seen when looking along the line, so its beam points back
+    const out = []; along(P, v('every'), (p, a) => out.push(newObject('obj:emb_spot_' + v('kind'), ((90 - a * 180 / Math.PI + (v('turn') ? 0 : 180)) % 360 + 360) % 360, p))); return out;
+  }
   if (t.icao === 'ladder') {
     const o = v('w') / 2 - .15, n = Math.max(1, Math.round(L / (.9 + v('pair')))), out = [-o, o].map(d => inkLine('marking_line_yellow_30', parallel(P, d)));
     for (let i = 0; i < n; i++) for (const k of [-.3, .3]) { const m = (i + .5) * L / n + k, [a, b] = pieceOf(P, m - .01, m + .01), l = dist(a, b), c = lerp(a, b, .5), r = [(b[1] - a[1]) / l, -(b[0] - a[0]) / l], h = o - .15; out.push(inkLine('marking_line_yellow_30', [[c[0] - r[0] * h, c[1] - r[1] * h, c[2]], [c[0] + r[0] * h, c[1] + r[1] * h, c[2]]])); }
@@ -2123,8 +2132,9 @@ function icaoBox(t, f) {
   };
   const out = Object.entries(q).filter(([k]) => k !== 'papi' || it && it.papi).map(([k, [n, v, list]]) => {
     if (typeof v === 'boolean') return row(n, el('input', { type: 'checkbox', checked: v, onchange: e => set(k, e.target.checked) }));
+    if (k === 'kind') { const s = el('select', { onchange: e => set(k, e.target.value) }, ...list.map(([w, n]) => el('option', { value: w, textContent: n }))); s.value = v; return row(n, s); }
     if (list) { const s = el('select', { onchange: e => set(k, +e.target.value) }, ...list.map(w => el('option', { value: w, textContent: w.toFixed(2) + ' m' }))); s.value = v; return row(n, s); }
-    const low = /^(side|start|edge|clear)$/.test(k) ? 0 : k === 'count' ? 2 : .1; return row(n, num(v, x => k === 'side' || k === 'along' || x >= low && x <= (k === 'dist' ? 6000 : k === 'count' ? 40 : 600) && !(k === 'dash' && x + q.gap[1] < .5) ? set(k, k === 'count' ? 2 * Math.round(x / 2) : x) : refresh()));
+    const low = /^(side|start|edge|clear)$/.test(k) ? 0 : k === 'count' ? 2 : k === 'every' ? 5 : .1; return row(n, num(v, x => k === 'side' || k === 'along' || x >= low && x <= (k === 'dist' ? 6000 : k === 'count' ? 40 : 600) && !(k === 'dash' && x + q.gap[1] < .5) ? set(k, k === 'count' ? 2 * Math.round(x / 2) : x) : refresh()));
   });
   if (it && t.click && t.icao !== 'enh' && it.from !== 'edges') out.unshift(el('p', { textContent: it.from === 'ground' ? `Runway width from the ground of the map: ${it.wide} m.` : 'No runway edge is drawn yet, so the runway width is a guess. Please check it.' }));
   if (it && t.icao === 'enh') out.push(btn('Other direction', () => { S.cut.it.way = 1 - S.cut.it.way; f(); }, { title: 'The dashes go to the other side of the hold line.' }));
@@ -2192,7 +2202,7 @@ function setTool(t) {
 /* A new object stands like the last one of its kind; the first one is square to the nearest line. Number in the panel: S.objRot. */
 function objectRot(p) {
   if (S.objRot !== null) return S.objRot;
-  const last = S.items.filter(i => i.type === S.tool).at(-1); return last ? last.rot : lineRot(p);
+  const last = S.items.filter(i => i.type === S.tool).at(-1); return last ? last.rot : /^obj:emb_spot_/.test(S.tool) ? numberRot(p) : lineRot(p);      // runway lamps: along the runway
 }
 
 /* ---------- mouse ---------- */
@@ -2494,13 +2504,13 @@ const toolSearch = el('input', { type: 'search', id: 'toolSearch', placeholder: 
   nothing.hidden = n > 0;
 } }), nothing = el('p', { textContent: 'Nothing found.', hidden: true });
 toolSearch.setAttribute('aria-label', 'Search lines, signs and lights'); toolSearch.style.cssText = 'width:calc(100% - 16px);margin:8px 8px 0'; nothing.style.margin = '8px';
-const TWO = 'afb_spot_red_green';                                // first in the list of lights: people look for it
+const FIRST = ['afb_spot_red_green', 'lamp_one', 'lamp_row'], first = id => FIRST.includes(id) ? FIRST.indexOf(id) : 9;      // first in the list of lights: people look for them
 function buildPalette() {
   $('palette').append(toolSearch, nothing);
   for (const g of [...GROUPS, TAXI]) {
     if (g === OBJECTS || g === WEAR) continue;
     $('palette').append(el('h2', { textContent: g }));
-    for (const [id, t] of Object.entries(TYPES).sort((a, b) => (b[0] === TWO) - (a[0] === TWO))) {
+    for (const [id, t] of Object.entries(TYPES).sort((a, b) => first(a[0]) - first(b[0]))) {
       if (t.g !== g || t.sub) continue;
       const c = el('canvas', { width: 92, height: 44 }), x = c.getContext('2d'); x.fillStyle = t.g === 'Lights' ? '#33402f' : '#55585a'; x.fillRect(0, 0, 92, 44);
       if (t.write) t.write === 'paint' ? [...'abc'].forEach((q, i) => drawSymbol(x, TYPES['marking_stand_' + q], [46 + (i - 1) * 13, 22], 0, 11)) : (t.write === 'stand' ? ['marking_stand_circle', 'marking_stand_7'] : [0, 1, 2]).forEach((q, i) => t.write === 'stand' ? drawSymbol(x, TYPES[q], [46, 22], 0, 4.4) : drawSymbol(x, TYPES[`marking_${t.write === 'mixed' ? ['yellow', 'black', 'yellow'][i] : t.write}_${t.chars ? CHARS[t.chars[i]] || t.chars[i] : 'abc'[i]}`], [46 + (i - 1) * (t.write === 'white' ? 13 : 8.4), t.roof ? 26 : 22], 0, t.write === 'white' ? 13 : 20)), t.roof && drawSymbol(x, TYPES[`marking_roof_${t.write}_3`], [46, 5], 0, 20);
@@ -2514,6 +2524,7 @@ function buildPalette() {
       else if (t.dot) drawSymbol(x, TYPES.marking_dot_blue_edge, [46, 22], 0, 26);
       else if (t.sign) drawSymbol(x, t, [46, 22], 0, 9);
       else if (t.text || t.size) drawSymbol(x, { ...t, size: 9 }, [46, 22], 0, 3.4);
+      else if (id === 'lamp_one' || t.icao === 'lamps') { x.lineWidth = 1; for (const v of id === 'lamp_one' ? [46] : [12, 80]) { drawBeams(x, TYPES.emb_spot_white_white_30m.beams, [v, 22], 0, id === 'lamp_one' ? 30 : 0); drawLamp(x, [], [v, 22], 0, 6, '#fff'); } if (t.icao) stroke(x, [[22, 22], [70, 22]], 1.5, '#fff', [5, 4]); }
       else if (t.icao) { const bar = (a, b, w, h) => { x.fillStyle = t.c; x.fillRect(a, b, w, h); };
         if (t.icao === 'thr') for (const v of [0, 1, 2, 3]) { bar(26, 5 + v * 4.4, 40, 2.4); bar(26, 24 + v * 4.4, 40, 2.4); }
         else if (t.icao === 'aim') { bar(26, 7, 40, 8); bar(26, 29, 40, 8); }
@@ -2523,12 +2534,13 @@ function buildPalette() {
       else if (t.hold) drawLine(x, t, [[0, 22], [100, 22]], t.hold.ils ? 22 : 32 / t.w);
       else if (t.comb) drawLine(x, t, t.comb.side ? [[4, 14], [92, 14]] : [[8, 22], [92, 22]], t.comb.side ? 5 : 8);
       else drawLine(x, { ...t, cut: t.cut && (t.zip ? [1, .2] : [.9, .6]), gap: t.gap && Math.max(2, t.gap / 10) }, [[0, 22], [92, 22]], t.g === 'Lights' ? 11 : t.w > 2 ? (t.w > 4 ? 5 : 8) : t.w > .7 ? 22 : 20);
-      const b = el('button', { onclick: () => { S.button = id; setTool(S.kept[id] || narrowEdge(id) || id); }, title: t.icao ? t.hint : '' }, c, t.n); b.dataset.tool = id; b.setAttribute('aria-pressed', 'false'); $('palette').append(b);
+      const b = el('button', { onclick: () => { S.button = id; if (id === 'lamp_one') S.objRot = null; setTool(id === 'lamp_one' ? S.kept[id] || 'obj:emb_spot_white_white' : S.kept[id] || narrowEdge(id) || id); }, title: t.icao ? t.hint : '' }, c, t.n); b.dataset.tool = id; b.setAttribute('aria-pressed', 'false'); $('palette').append(b);
     }
   }
 }
 /* The runway edge is 0.45 m wide on runways narrower than 30 m, 0.90 m on wider ones. */
 function narrowEdge(id) { if (id !== 'marking_runway_border') return null; const r = runwayAt(toWorld([canvas.clientWidth / 2, canvas.clientHeight / 2]), 3000, 3000); return r && r.wide < 30 ? 'marking_line_white_45' : null; }
+const lampKind = () => { const s = el('select', { onchange: () => { S.tool = S.kept.lamp_one = 'obj:emb_spot_' + s.value; canvas.focus(); refresh(); } }, ...LAMPS.map(([w, n]) => el('option', { value: w, textContent: n }))); s.value = S.tool.slice(13); return row('Colours', s); };
 const row = (label, input) => el('label', { className: 'row' }, label, input);
 const btn = (t, f, o = {}) => el('button', { textContent: t, onclick: f, ...o });
 const num = (v, f, o = {}) => el('input', { type: 'number', value: v, step: 'any', onchange: e => Number.isFinite(e.target.valueAsNumber) && f(e.target.valueAsNumber), ...o });
@@ -2603,10 +2615,10 @@ function drawProps() {
     else if (t.write) box.append(row('Text', el('input', { type: 'text', value: t.text, size: 14, maxLength: 24, oninput: e => { t.text = e.target.value; draw(); } })), t.write === 'mixed' ? '' : row('Second line', el('input', { type: 'text', value: t.text2 || '', size: 14, maxLength: 24, oninput: e => { t.text2 = e.target.value; draw(); } })), el('p', { textContent: t.hint + ' Letters, digits, dot, dash and slash work.' + (/yellow|black|mixed|blue|green|orange/.test(t.write) ? ' Arrows: type < > ^ or ( and ) for slanted ones.' : '') }), el('p', { textContent: 'Click on the map to place it. It follows the nearest yellow line; use "Turn by" to turn it.' }));
     else if (t.pad) box.append(...padBox(S.tool, () => { canvas.focus(); refresh(); }), ...(t.text === undefined ? [] : countBox(t)), el('p', { textContent: 'Click on the map to place it. You can change the sizes afterwards too.' }));
     else if (t.lit || t.papi) box.append(...litBox(t));
-    else if (t.obj) box.append(el('p', { textContent: 'Click on the map to place it. Enter: place another one like it.' + (t.obj.front ? ' The green edge with the arrow is the ' + (t.obj.door === 'Door' ? 'door' : 'front') + ' side.' : '') + (t.obj.doors ? ' The white numbers are the door numbers; zoom in if you do not see them.' : '') }), row('Heading °', num(S.objRot, v => { S.objRot = (v % 360 + 360) % 360; canvas.focus(); draw(); }, { placeholder: 'auto' })), el('p', { textContent: 'Size: ' + [t.box[2] - t.box[0], t.box[3] - t.box[1], t.box[4]].map(v => v.toFixed(1)).join(' x ') + ' m (width, length, height).' }));
+    else if (t.obj) box.append(...(S.button === 'lamp_one' ? [lampKind()] : []), el('p', { textContent: 'Click on the map to place it. Enter: place another one like it.' + (t.obj.front ? ' The green edge with the arrow is the ' + (t.obj.door === 'Door' ? 'door' : 'front') + ' side.' : '') + (t.obj.doors ? ' The white numbers are the door numbers; zoom in if you do not see them.' : '') }), row('Heading °', num(S.objRot, v => { S.objRot = (v % 360 + 360) % 360; canvas.focus(); draw(); }, { placeholder: 'auto' })), el('p', { textContent: 'Size: ' + [t.box[2] - t.box[0], t.box[3] - t.box[1], t.box[4]].map(v => v.toFixed(1)).join(' x ') + ' m (width, length, height).' }));
     else if (t.click) return box.append(el('p', { textContent: t.hint }), el('p', { textContent: 'You can change all sizes after the click. The photo is right when it differs. Enter: place another one.' }), btn('Stop drawing', () => setTool(null)));
     else if (t.size) box.append(el('p', { textContent: 'Click on the map to place it.' }));
-    else box.append(...[...(paintOf(S.tool) === null ? [] : ['Ctrl and click on a painted line: drawn by itself, in this type. Ctrl and drag a box: all lines of this colour.']), 'Click: straight line with a sharp corner.', 'Click and drag: curve.', 'After a curve, click its point again: straight from there.', 'Shift: steps of 45°.', 'Crooked box: click it, then "Make rectangular".', 'Square: draw one side, press Enter and Esc, then "Box to the left" or "right".', 'Click the first point: close the shape.', 'Enter: finish and draw the next one. Esc: stop drawing.', 'Double-click or right mouse button: finish and change this line.'].map(t => el('p', { textContent: t })));
+    else if (t.icao !== 'lamps') box.append(...[...(paintOf(S.tool) === null ? [] : ['Ctrl and click on a painted line: drawn by itself, in this type. Ctrl and drag a box: all lines of this colour.']), 'Click: straight line with a sharp corner.', 'Click and drag: curve.', 'After a curve, click its point again: straight from there.', 'Shift: steps of 45°.', 'Crooked box: click it, then "Make rectangular".', 'Square: draw one side, press Enter and Esc, then "Box to the left" or "right".', 'Click the first point: close the shape.', 'Enter: finish and draw the next one. Esc: stop drawing.', 'Double-click or right mouse button: finish and change this line.'].map(t => el('p', { textContent: t })));
     if (t.arms) { box.append(el('p', { textContent: ARMS }), el('p', { textContent: TALL })); if (!(S.draft && S.draft.extend)) box.append(btn('Turn sides', () => { S.armsRight = !S.armsRight; canvas.focus(); refresh(); }, { title: 'The barbed wire leans to the other side.' })); }
     if (t.fam && !(S.draft && S.draft.extend)) box.append(widthBox(S.tool, t.fam, v => { S.tool = v; keepWidth(v); canvas.focus(); refresh(); }));
     if (t.park) box.append(...parkBox(() => { canvas.focus(); refresh(); }), el('p', { textContent: 'Start on a taxi route (dashed blue line), draw to the middle of the parking spot, and press Enter. The aircraft drives in along the last piece.' }));
@@ -2756,7 +2768,7 @@ function drawLayers() {
 function refresh() {
   drawProps(); drawLayers(); realButton.hidden = !S.real.length;
   $('undo').disabled = !S.undo.length; $('redo').disabled = !S.redo.length;
-  for (const b of document.querySelectorAll('[data-tool]')) b.setAttribute('aria-pressed', b.dataset.tool === (S.tool && TYPES[S.tool].fam && S.button || S.tool));
+  for (const b of document.querySelectorAll('[data-tool]')) b.setAttribute('aria-pressed', b.dataset.tool === (S.tool && (TYPES[S.tool].fam || S.button === 'lamp_one') && S.button || S.tool));
   $('hint').textContent = S.draft ? 'Click: straight. Click and drag: curve. Shift: 45° steps. Backspace: undo a point. Enter: finish, then next line. Esc: cancel.' : S.tool === 'real' ? 'Click a building, or drag a box around several. Delete: remove. Right mouse button: move the map. Esc: done.' : S.tool === 'missed' ? 'Drag a box to check a part, or use the buttons on the right.' : S.tool && TYPES[S.tool].auto ? 'Click on a painted line, or drag a box around several. Esc: stop.' : S.tool ? $('magnet').checked ? 'Click on the map to start.' : 'Magnet is off, so lines don\'t connect. Tick "Magnet" at the top.'
     : chosen().length === 1 && chosen()[0].pts ? 'Small dot: pull to bend the line. Blue: round the corner. Circle: move a point. Plus: continue. Green: turn. Alt-drag the line: copy it. Double-click a point: corner or curve. Alt-drag a point: curve handles.' : 'Ctrl-click: select more than one. Alt-drag: copy. Shift-drag: select an area. Delete: remove. Green dot: turn, with Shift in steps of 15°. ' + photo().credit;
   draw();
