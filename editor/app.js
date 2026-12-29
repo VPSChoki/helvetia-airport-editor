@@ -2484,11 +2484,23 @@ function buildModels() {
   $('modelList').replaceChildren(...(out.length ? out : [el('p', { textContent: MODELS.length ? 'Nothing found.' : 'The list of buildings is not installed yet.' })]));
 }
 $('modelSearch').oninput = buildModels;
+/* Search in the list of lines, signs and lights: every word must be in the name or in the name of the group. */
+const toolSearch = el('input', { type: 'search', id: 'toolSearch', placeholder: 'Search, for example green light', oninput: () => {
+  const words = toolSearch.value.trim().toLowerCase().split(/\s+/).map(w => w.length > 3 ? w.replace(/s$/, '') : w); let head = null, n = 0;
+  for (const e of $('palette').children) {
+    if (e.tagName === 'H2') { head = e; e.hidden = true; }
+    else if (e.dataset.tool) { e.hidden = !words.every(w => (e.textContent + ' ' + head.textContent).toLowerCase().includes(w)); if (!e.hidden) { head.hidden = false; n++; } }
+  }
+  nothing.hidden = n > 0;
+} }), nothing = el('p', { textContent: 'Nothing found.', hidden: true });
+toolSearch.setAttribute('aria-label', 'Search lines, signs and lights'); toolSearch.style.cssText = 'width:calc(100% - 16px);margin:8px 8px 0'; nothing.style.margin = '8px';
+const TWO = 'afb_spot_red_green';                                // first in the list of lights: people look for it
 function buildPalette() {
+  $('palette').append(toolSearch, nothing);
   for (const g of [...GROUPS, TAXI]) {
     if (g === OBJECTS || g === WEAR) continue;
     $('palette').append(el('h2', { textContent: g }));
-    for (const [id, t] of Object.entries(TYPES)) {
+    for (const [id, t] of Object.entries(TYPES).sort((a, b) => (b[0] === TWO) - (a[0] === TWO))) {
       if (t.g !== g || t.sub) continue;
       const c = el('canvas', { width: 92, height: 44 }), x = c.getContext('2d'); x.fillStyle = t.g === 'Lights' ? '#33402f' : '#55585a'; x.fillRect(0, 0, 92, 44);
       if (t.write) t.write === 'paint' ? [...'abc'].forEach((q, i) => drawSymbol(x, TYPES['marking_stand_' + q], [46 + (i - 1) * 13, 22], 0, 11)) : (t.write === 'stand' ? ['marking_stand_circle', 'marking_stand_7'] : [0, 1, 2]).forEach((q, i) => t.write === 'stand' ? drawSymbol(x, TYPES[q], [46, 22], 0, 4.4) : drawSymbol(x, TYPES[`marking_${t.write === 'mixed' ? ['yellow', 'black', 'yellow'][i] : t.write}_${t.chars ? CHARS[t.chars[i]] || t.chars[i] : 'abc'[i]}`], [46 + (i - 1) * (t.write === 'white' ? 13 : 8.4), t.roof ? 26 : 22], 0, t.write === 'white' ? 13 : 20)), t.roof && drawSymbol(x, TYPES[`marking_roof_${t.write}_3`], [46, 5], 0, 20);
