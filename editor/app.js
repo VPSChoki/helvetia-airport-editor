@@ -2539,10 +2539,13 @@ function squared(items) {
     return out.length < 2 ? items[n].pts : out.map(({ q, p }) => [q[0] * cs - q[1] * sn, q[0] * sn + q[1] * cs, p[2], 0, p[4]]);
   });
 }
+/* One line for the light tools: which way they shine, as in ED's lamp models. */
+const lightHint = id => id === 'afb_spot_red_green' ? 'Green shines to the left of the line, red to the right.' : /^(emb_)?afb_spot_|_inline$/.test(id) ? 'They shine to the left of the line.' : /^(emb_)?app_/.test(id) ? 'They shine along the line: draw from the runway outward.' : /^emb_spot_(white_yellow|white_red|red_yellow)_/.test(id) ? 'Looking along the line you see the first colour, from the other side the second.' : '';
 function drawProps() {
   const box = $('props'), c = chosen(); box.replaceChildren();
   if (S.tool) {
     const t = TYPES[S.tool]; box.append(el('h2', { textContent: t.n }));
+    if (t.g === 'Lights' && lightHint(S.tool)) box.append(el('p', { textContent: lightHint(S.tool) }));
     if (t.real) return box.append(...realPanel(), btn('Done', () => setTool(null)));
     if (S.tool === 'number') box.append(row('Runway', el('input', { type: 'text', value: S.number, size: 5, maxLength: 3, oninput: e => { S.number = e.target.value.trim(); } })), el('p', { textContent: 'For example 04, 22 or 24L. Click on the runway to place it. It turns to match the runway.' }));
     else if (t.net) box.append(el('p', { textContent: 'Click a yellow centre line, or drag a box around several: they become taxi routes for AI planes. Existing routes stay as they are.' }), btn('Whole airport', () => { makeRoutes(); refresh(); }),
@@ -2796,7 +2799,8 @@ $('install').onclick = async () => {
 const COLOURS_WAIT = 'Blue, green and orange paint, the dots with a white edge, the warning triangle, the STOP, no stopping, no parking, no entry (four languages) and no pedestrians signs and the road arrows come with the next asset build.';
 async function install(force) {
   if (READY.colours === undefined && S.items.some(i => ownPaint(i.type))) return dialog('Please start the editor again first', [para(COLOURS_WAIT), para('To put the rest into the map now, close the black editor window and start "Helvetia Airport Editor.bat" again. Your drawing is saved, and nothing was changed in the map.')], [close('Close')]);
-  if (S.saveTimer) await save();      // a late save would keep the draft with the file stamps from before  dialog('Checking the new file…', [para('This takes a few seconds.')], []);
+  if (S.saveTimer) await save();      // a late save would keep the draft with the file stamps from before
+    dialog('Checking the new file…', [para('This takes a few seconds.')], []);
   try {
     const r = await api('/api/install', { code: S.code, base: S.base, items: payload(), force, layers: S.layers });
     if (r.busy) return dialog('A map build is running', [para('Changing the airport file now could give a mixed result in that build. It is safer to wait.')], [close('Wait'), btn('Replace anyway', () => install(true))]);
