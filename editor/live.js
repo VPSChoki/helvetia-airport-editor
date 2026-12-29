@@ -8,7 +8,7 @@ if (asked) localStorage.team = asked[1];
 if (/[#&]alone\b/.test(location.hash)) delete localStorage.team;
 const TEAM = localStorage.team;
 /* "Request a sign", under the two tabs. The list and the pictures are kept in requests/list and requests/pics of the team. */
-const askButton = go => { const b = btn('Sign missing? Request it', go, { id: 'ask', title: 'Send a picture of a sign, marking or object that is not in the list' }); b.style.cssText = 'display:block;width:calc(100% - 16px);margin:8px 8px 0;padding:5px 8px;border:1px solid var(--accent);border-radius:3px;background:#fff;text-align:center'; $('tabs').after(b); return b; };
+const askButton = go => { const b = btn('Request a sign or change', go, { id: 'ask', title: 'Ask for a sign, marking or object that is missing, or for a change' }); b.style.cssText = 'display:block;width:calc(100% - 16px);margin:8px 8px 0;padding:5px 8px;border:1px solid var(--accent);border-radius:3px;background:#fff;text-align:center'; $('tabs').after(b); return b; };
 /* "Upload airport", at the top right: the finished drawing goes to sent/files and sent/list of the team, no file on anybody's PC. */
 const upButton = go => { const b = btn('Upload airport', go, { id: 'upload', className: 'primary', title: 'Send this airport for the map, without a file' }); $('install').className = ''; $('install').before(b); return b; };
 if (!DB || !TEAM) {
@@ -191,21 +191,21 @@ async function shrink(file) {
 }
 function askSign() {
   let pic = null, busy = false;
-  const words = el('textarea', { rows: 4, maxLength: 600, placeholder: 'What is it, where does it stand, how big is it, what is written on it?' }), file = el('input', { type: 'file', accept: 'image/*' }), look = el('img', { hidden: true, alt: 'Your picture' }), bad = para('');
+  const words = el('textarea', { rows: 4, maxLength: 600, placeholder: 'New sign: what is it, where does it stand, how big is it, what is written on it? Change: which one, and what should be different?' }), file = el('input', { type: 'file', accept: 'image/*' }), look = el('img', { hidden: true, alt: 'Your picture' }), bad = para('');
   words.style.cssText = 'width:100%;font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:3px;resize:vertical'; look.style.cssText = 'display:block;max-width:100%;max-height:220px;margin-top:8px;border:1px solid var(--line)'; bad.style.color = '#a3161d'; words.setAttribute('aria-label', 'What you need');
   const use = async f => { if (!f) return; bad.textContent = ''; try { pic = await shrink(f); look.src = pic; look.hidden = false; } catch (e) { bad.textContent = e.message; } };
   file.onchange = () => use(file.files[0]);
   const pasted = e => { const f = [...(e.clipboardData || {}).files || []].find(f => /^image\//.test(f.type)); if (f) { e.preventDefault(); use(f); } }; addEventListener('paste', pasted); $('dialog').addEventListener('close', () => removeEventListener('paste', pasted), { once: true });
   const go = btn('Send', async () => {
-    if (busy) return; if (!pic) { bad.textContent = 'Please add a picture.'; return; } if (!words.value.trim()) { bad.textContent = 'Please write what it is.'; return words.focus(); }
+    if (busy) return; if (!words.value.trim()) { bad.textContent = 'Please write what you need.'; return words.focus(); }
     busy = go.disabled = true; go.textContent = 'Sending…'; bad.textContent = '';
     try {
       const id = Date.now() + '-' + me, m = toWorld([canvas.clientWidth / 2, canvas.clientHeight / 2]), r = { n: (localStorage.helper || '').slice(0, 20), a: S.code, x: words.value.trim(), t: { '.sv': 'timestamp' }, e: Math.round(m[0]), o: Math.round(m[1]) };
-      await web('requests/pics/' + id, 'PUT', pic); await web('requests/list/' + id, 'PUT', r); await ring(`**New sign request** from ${r.n || 'a helper'} at ${r.a}:\n${r.x}`, pic).catch(() => {});
+      if (pic) await web('requests/pics/' + id, 'PUT', pic); await web('requests/list/' + id, 'PUT', r); await ring(`**New request** from ${r.n || 'a helper'} at ${r.a}:\n${r.x}`, pic).catch(() => {});
       dialog('Sent', [para('Your request is in the list now. You see there when it is in the editor.')], [btn('Show the list', askList), close('Close')]); count();
     } catch (e) { busy = go.disabled = false; go.textContent = 'Send'; bad.textContent = 'Not sent: ' + e.message; }
   }, { className: 'primary' });
-  dialog('Request a sign', [para('For signs, markings or objects that are not in the editor yet. A clear photo or screenshot helps most.'), words, para('Choose a picture, or copy one and press Ctrl+V:'), file, look, bad], [btn('Show the list', askList), close('Cancel'), go]); words.focus();
+  dialog('Request a sign or a change', [para('For something new, or a change to something that is already in the editor.'), words, para('Picture, not needed for a change. Choose one, or copy one and press Ctrl+V:'), file, look, bad], [btn('Show the list', askList), close('Cancel'), go]); words.focus();
 }
 /* Also into the Discord channel, when the team has a webhook (requests/hook). */
 async function ring(text, pic) {
@@ -213,7 +213,7 @@ async function ring(text, pic) {
   const f = new FormData(); f.append('payload_json', JSON.stringify({ content: text, allowed_mentions: { parse: [] } })); if (pic) f.append('files[0]', await (await fetch(pic)).blob(), 'sign.jpg'); await fetch(hook, { method: 'POST', body: f });
 }
 const requests = async () => Object.entries(await web('requests/list', 'GET') || {}).filter(([id, r]) => /^\d+-\w+$/.test(id) && r && typeof r === 'object').sort((a, b) => parseInt(b[0]) - parseInt(a[0]));
-async function count() { try { const n = (await requests()).filter(([, r]) => !r.done).length; $('ask').textContent = 'Sign missing? Request it' + (n ? ` (${n} open)` : ''); } catch (e) { /* only the number is missing */ } }
+async function count() { try { const n = (await requests()).filter(([, r]) => !r.done).length; $('ask').textContent = 'Request a sign or change' + (n ? ` (${n} open)` : ''); } catch (e) { /* only the number is missing */ } }
 async function askList() {
   try {
     const R = await requests(), rows = R.slice(0, 60).map(([id, r]) => {
@@ -222,7 +222,7 @@ async function askList() {
       web('requests/pics/' + id, 'GET').then(p => { if (typeof p === 'string' && PIC.test(p)) { img.src = p; img.hidden = false; img.onclick = () => { img.style.maxHeight = img.style.maxHeight === 'none' ? '260px' : 'none'; }; } }).catch(() => {});
       const word = para(said(r.x)); word.style.whiteSpace = 'pre-line'; box.append(el('b', { textContent: `${r.done ? 'Done' : 'Open'}: ${said(r.n) || 'Somebody'}, ${said(r.a)}, ${when(parseInt(id))}` }), word, img, state); return box;
     }), all = el('div', {}, ...rows); all.style.cssText = 'max-height:60vh;overflow-y:auto';
-    dialog('Requested signs', [R.length ? all : para('Nobody has requested anything yet.')], [btn('New request', askSign), close('Close')]);
+    dialog('Requests', [R.length ? all : para('Nobody has requested anything yet.')], [btn('New request', askSign), close('Close')]);
   } catch (e) { failed(e); }
 }
 
