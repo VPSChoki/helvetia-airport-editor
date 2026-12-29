@@ -7,7 +7,12 @@ const asked = /[#&]team=([a-z0-9]{12,60})/.exec(location.hash);
 if (asked) localStorage.team = asked[1];
 if (/[#&]alone\b/.test(location.hash)) delete localStorage.team;
 const TEAM = localStorage.team;
-if (!DB || !TEAM) return;
+/* "Request a sign", under the two tabs. The list and the pictures are kept in requests/list and requests/pics of the team. */
+const askButton = go => { const b = btn('Sign missing? Request it', go, { id: 'ask', title: 'Send a picture of a sign, marking or object that is not in the list' }); b.style.cssText = 'display:block;width:calc(100% - 16px);margin:8px 8px 0;padding:5px 8px;border:1px solid var(--accent);border-radius:3px;background:#fff;text-align:center'; $('tabs').after(b); return b; };
+if (!DB || !TEAM) {
+  const alone = window.HELPER_START; window.HELPER_START = () => { alone(); askButton(() => dialog('Request a sign', [para('This works with the team link only. Ask the person who gave you this editor for it, then open the editor with that link.')], [close('Close')])); };
+  return;
+}
 const me = Math.random().toString(36).slice(2, 10), wait = ms => new Promise(r => setTimeout(r, ms)), solo = window.HELPER, start = window.HELPER_START;
 const enc = s => s.replace(/[.$#[\]\/%]/g, c => '%' + c.charCodeAt(0).toString(16).padStart(2, '0')), dec = s => s.replace(/%([0-9a-f]{2})/g, (_, h) => String.fromCharCode(parseInt(h, 16)));
 const at = path => `${DB}/rooms/${TEAM}/${path}.json`;
@@ -172,9 +177,56 @@ async function older() {
   } catch (e) { failed(e); }
 }
 
+/* ---------- request a sign ---------- */
+const PIC = /^data:image\/jpeg;base64,[A-Za-z0-9+\/=]+$/, said = v => typeof v === 'string' ? v.slice(0, 600) : '';
+/* A picture as a JPEG of at most 1600 pixels and about 600 KB. */
+async function shrink(file) {
+  let i; try { i = await createImageBitmap(file); } catch (e) { throw new Error('This file is not a picture the browser can open. Use a JPG or PNG, or paste a screenshot.'); }
+  for (let side = 1600, q = .85; ; side *= .75, q = .75) {
+    const k = Math.min(1, side / Math.max(i.width, i.height)), c = el('canvas', { width: Math.max(1, Math.round(i.width * k)), height: Math.max(1, Math.round(i.height * k)) }), x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(i, 0, 0, c.width, c.height);
+    const d = c.toDataURL('image/jpeg', q); if (d.length < 800000 || side < 500) return d;
+  }
+}
+function askSign() {
+  let pic = null, busy = false;
+  const words = el('textarea', { rows: 4, maxLength: 600, placeholder: 'What is it, where does it stand, how big is it, what is written on it?' }), file = el('input', { type: 'file', accept: 'image/*' }), look = el('img', { hidden: true, alt: 'Your picture' }), bad = para('');
+  words.style.cssText = 'width:100%;font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:3px;resize:vertical'; look.style.cssText = 'display:block;max-width:100%;max-height:220px;margin-top:8px;border:1px solid var(--line)'; bad.style.color = '#a3161d'; words.setAttribute('aria-label', 'What you need');
+  const use = async f => { if (!f) return; bad.textContent = ''; try { pic = await shrink(f); look.src = pic; look.hidden = false; } catch (e) { bad.textContent = e.message; } };
+  file.onchange = () => use(file.files[0]);
+  const pasted = e => { const f = [...(e.clipboardData || {}).files || []].find(f => /^image\//.test(f.type)); if (f) { e.preventDefault(); use(f); } }; addEventListener('paste', pasted); $('dialog').addEventListener('close', () => removeEventListener('paste', pasted), { once: true });
+  const go = btn('Send', async () => {
+    if (busy) return; if (!pic) { bad.textContent = 'Please add a picture.'; return; } if (!words.value.trim()) { bad.textContent = 'Please write what it is.'; return words.focus(); }
+    busy = go.disabled = true; go.textContent = 'Sending…'; bad.textContent = '';
+    try {
+      const id = Date.now() + '-' + me, m = toWorld([canvas.clientWidth / 2, canvas.clientHeight / 2]), r = { n: (localStorage.helper || '').slice(0, 20), a: S.code, x: words.value.trim(), t: { '.sv': 'timestamp' }, e: Math.round(m[0]), o: Math.round(m[1]) };
+      await web('requests/pics/' + id, 'PUT', pic); await web('requests/list/' + id, 'PUT', r); await ring(r, pic).catch(() => {});
+      dialog('Sent', [para('Your request is in the list now. You see there when it is in the editor.')], [btn('Show the list', askList), close('Close')]); count();
+    } catch (e) { busy = go.disabled = false; go.textContent = 'Send'; bad.textContent = 'Not sent: ' + e.message; }
+  }, { className: 'primary' });
+  dialog('Request a sign', [para('For signs, markings or objects that are not in the editor yet. A clear photo or screenshot helps most.'), words, para('Choose a picture, or copy one and press Ctrl+V:'), file, look, bad], [btn('Show the list', askList), close('Cancel'), go]); words.focus();
+}
+/* Also into the Discord channel, when the team has a webhook (requests/hook). */
+async function ring(r, pic) {
+  const hook = await web('requests/hook', 'GET'); if (typeof hook !== 'string' || !/^https:\/\/(discord|discordapp)\.com\/api\/webhooks\/\d+\/[\w-]+$/.test(hook)) return;
+  const f = new FormData(); f.append('payload_json', JSON.stringify({ content: `**New sign request** from ${r.n || 'a helper'} at ${r.a}:\n${r.x}`, allowed_mentions: { parse: [] } })); f.append('files[0]', await (await fetch(pic)).blob(), 'sign.jpg'); await fetch(hook, { method: 'POST', body: f });
+}
+const requests = async () => Object.entries(await web('requests/list', 'GET') || {}).filter(([id, r]) => /^\d+-\w+$/.test(id) && r && typeof r === 'object').sort((a, b) => parseInt(b[0]) - parseInt(a[0]));
+async function count() { try { const n = (await requests()).filter(([, r]) => !r.done).length; $('ask').textContent = 'Sign missing? Request it' + (n ? ` (${n} open)` : ''); } catch (e) { /* only the number is missing */ } }
+async function askList() {
+  try {
+    const R = await requests(), rows = R.slice(0, 60).map(([id, r]) => {
+      const img = el('img', { alt: 'Picture of the request', hidden: true }), box = el('div'), state = btn(r.done ? 'Open it again' : 'Mark as done', async () => { state.disabled = true; try { await web(`requests/list/${id}/done`, 'PUT', r.done ? null : true); count(); await askList(); } catch (e) { failed(e); } });
+      box.style.cssText = 'padding:10px 0;border-top:1px solid var(--line)' + (r.done ? ';opacity:.65' : ''); img.style.cssText = 'display:block;max-width:100%;max-height:260px;margin:6px 0;cursor:zoom-in';
+      web('requests/pics/' + id, 'GET').then(p => { if (typeof p === 'string' && PIC.test(p)) { img.src = p; img.hidden = false; img.onclick = () => { img.style.maxHeight = img.style.maxHeight === 'none' ? '260px' : 'none'; }; } }).catch(() => {});
+      const word = para(said(r.x)); word.style.whiteSpace = 'pre-line'; box.append(el('b', { textContent: `${r.done ? 'Done' : 'Open'}: ${said(r.n) || 'Somebody'}, ${said(r.a)}, ${when(parseInt(id))}` }), word, img, state); return box;
+    }), all = el('div', {}, ...rows); all.style.cssText = 'max-height:60vh;overflow-y:auto';
+    dialog('Requested signs', [R.length ? all : para('Nobody has requested anything yet.')], [btn('New request', askSign), close('Close')]);
+  } catch (e) { failed(e); }
+}
+
 /* ---------- start, called by the editor when everything is loaded ---------- */
 window.HELPER_START = () => {
-  const newcomer = !localStorage.helper; if (newcomer) localStorage.helper = '?'; start(); if (newcomer) delete localStorage.helper;
+  const newcomer = !localStorage.helper; if (newcomer) localStorage.helper = '?'; start(); if (newcomer) delete localStorage.helper; askButton(askSign); count();
   marks = el('div', { id: 'mates' }); $('stage').append(marks);
   const paint0 = paint; paint = () => { paint0(); people(); };
   const open0 = open; let line = Promise.resolve(); open = code => line = line.then(() => one(code)).catch(failed);      // one airport after the other
