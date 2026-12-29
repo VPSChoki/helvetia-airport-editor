@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex">
 <meta name="referrer" content="no-referrer">
 <title>Helvetia Airport Editor</title>
-<link rel="stylesheet" href="editor/style.css?v=97">
+<link rel="stylesheet" href="editor/style.css?v=98">
 </head>
 <body>
 <header>
@@ -18,11 +18,12 @@
     <label><input type="checkbox" id="magnet" checked> Magnet</label>
     <label>Photo <input type="range" id="photo" min="0" max="100" value="100"></label>
   </span>
+  <button id="lights" title="Which light colour goes where, and where the PAPI stands" onclick="window.open('lights.html', 'lightguide')">Light guide</button>
   <button id="openfile" title="Open a drawing that someone sent you, or that you saved">Open file</button>
   <button id="versions">Start again</button>
   <button id="install" class="primary">Save file to send</button>
 </header>
-<p id="keep"><b>Your drawing is only in this browser. Press "Save file to send" regularly.</b><span>Version 97, 29 Dec 2026. Photos: © swisstopo; Bellegarde: IGN</span></p>
+<p id="keep"><b>Your drawing is only in this browser. Press "Save file to send" regularly.</b><span>Version 98, 29 Dec 2026. Photos: © swisstopo; Bellegarde: IGN</span></p>
 <main>
   <nav aria-label="Things to add">
     <div id="tabs" role="tablist"><button id="tabLines" role="tab" aria-selected="true">Lines and signs</button><button id="tabObjects" role="tab" aria-selected="false">Objects and dirt</button></div>
@@ -43,10 +44,10 @@
   </aside>
 </main>
 <dialog id="dialog"></dialog>
-<script>window.V = "?v=97";</script>
-<script src="data/airports.js?v=97"></script>
-<script src="editor/helper.js?v=97"></script>
-<script src="editor/live.js?v=97"></script>
-<script src="editor/app.js?v=97"></script>
+<script>window.V = "?v=98";</script>
+<script src="data/airports.js?v=98"></script>
+<script src="editor/helper.js?v=98"></script>
+<script src="editor/live.js?v=98"></script>
+<script src="editor/app.js?v=98"></script>
 </body>
 </html>
