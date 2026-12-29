@@ -866,6 +866,37 @@ function along(P, gap, fn) {
     left -= l;
   }
 }
+/* Which way the lamps shine, as in ED's lamp models: [angle on the screen, colour], 0 = along the line (single lamps: along the heading), LEFT = to its left. */
+const BEAMS = 'Light direction and colour', LEFT = -Math.PI / 2, GLOW = { white: '#fff', yellow: '#ffd21f', red: '#ff4136', green: '#27d17c', blue: '#3b82ff' };
+function beamsOf(id) {
+  const obj = /^obj:/.test(id), n = id.replace(/^obj:/, '').toLowerCase(), C = n.split('_').filter(w => GLOW[w]).map(w => GLOW[w]);
+  if (/^papi(_set|system)/.test(n)) return [[0, GLOW.white], [0, GLOW.red]];
+  if (!/^(emb_|afb_spot|app_|taxi_omni|taxi_spot|stop_spot)/.test(n) || !C.length) return [];
+  if (/^taxi_omni/.test(n)) return [[null, C[0]]];
+  if (n === 'taxi_spot_green') return [[0, C[0]], [Math.PI, C[0]]];
+  if (/^emb_spot_/.test(n)) return obj ? [[0, C[0]], [Math.PI, C[1]]] : [[Math.PI, C[0]], [0, C[1]]];
+  if (n === 'afb_spot_red_green') return obj ? [[0, GLOW.green], [Math.PI, GLOW.red]] : [[LEFT, GLOW.green], [-LEFT, GLOW.red]];
+  return [[!obj && /^(emb_)?afb_|_inline$/.test(n) ? LEFT : 0, C[0]]];
+}
+for (const id in TYPES) if (TYPES[id].g === 'Lights') TYPES[id].beams = beamsOf(id);
+/* The light of one lamp: an arrow in its colour, pointing to where it shines (a cone looked like an arrow the wrong way round). All around: a soft disc. */
+function drawBeams(c, B, p, r, L) {
+  for (const [a, col] of B) {
+    c.beginPath();
+    if (a === null) { c.arc(p[0], p[1], L * .45, 0, 7); c.fillStyle = col + '66'; c.fill(); continue; }
+    const x = Math.cos(r + a), y = Math.sin(r + a), h = Math.max(6, L * .42), w = Math.max(1.3, L * .075), q = Math.max(4, L * .24);
+    for (const [u, v] of [[0, w], [L - h, w], [L - h, q], [L, 0], [L - h, -q], [L - h, -w], [0, -w]]) c.lineTo(p[0] + u * x - v * y, p[1] + u * y + v * x);
+    c.closePath(); c.lineJoin = 'round'; c.lineWidth = 2.2; c.strokeStyle = '#000c'; c.stroke(); c.fillStyle = col; c.fill();
+  }
+}
+const beamLength = k => Math.max(15, Math.min(32, 2.6 * k)), beamsOn = () => !S.hidden.has('g:' + BEAMS);
+/* A lamp seen from above: each half has the colour of its side. */
+function drawLamp(c, B, p, a, r, own) {
+  const two = B.length === 2 && B[0][0] !== B[1][0] && B[0][1] !== B[1][1];
+  c.beginPath(); c.arc(p[0], p[1], r, 0, 7); c.fillStyle = two ? B[0][1] : own; c.fill();
+  if (two) { const m = a + B[1][0]; c.beginPath(); c.arc(p[0], p[1], r, m - Math.PI / 2, m + Math.PI / 2); c.fillStyle = B[1][1]; c.fill(); }
+  c.beginPath(); c.arc(p[0], p[1], r, 0, 7); c.lineWidth = 1; c.strokeStyle = '#0009'; c.stroke();
+}
 /* Draw a line of a type in screen space. k = pixels per metre. */
 function drawLine(c, t, P, k) {
   const w = Math.max(1.2, (t.w || .3) * k);
@@ -884,8 +915,9 @@ function drawLine(c, t, P, k) {
     else stroke(c, P, w, t.c, t.cut.map(v => v * k));
   } else if (t.g === 'Lights') {
     stroke(c, P, 1, t.c + (t.c.length === 4 ? '8' : '88'));
-    const r = Math.max(1.8, Math.min(5, .35 * k)), dot = p => { c.beginPath(); c.arc(p[0], p[1], r, 0, 7); c.fillStyle = t.c; c.fill(); c.lineWidth = 1; c.strokeStyle = '#0009'; c.stroke(); };
-    if (t.gap) along(P, Math.max(t.gap * k, 4), dot); else { along(P, Math.max(3 * k, 7), dot); }
+    const r = Math.max(1.8, Math.min(5, .35 * k)), B = t.beams, step = t.gap ? Math.max(t.gap * k, 4) : Math.max(3 * k, 7), L = beamLength(k);
+    if (B.length && k > (B[0][0] === null ? 1.4 : .6) && beamsOn()) along(P, step * Math.ceil(L * (B[0][0] === LEFT ? .7 : 1.5) / step), (p, a) => drawBeams(c, B, p, a, L));
+    along(P, step, (p, a) => drawLamp(c, B, p, a, r, t.c));
   } else if (t.bands && w > 3) {
     for (const [o, b, col] of t.bands) stroke(c, parallel(P, -o * k), b * k, col);
   } else if (t.style === 'double' && w > 3) {
@@ -1199,7 +1231,11 @@ const sizeBox = (now, f, id) => { const s = el('select', { onchange: e => f(e.ta
 function drawSymbol(c, t, p, rot, k) {
   const s = t.size || 9, px = Math.max(s * k, 5);
   c.save(); c.translate(p[0], p[1]); c.rotate(rot * Math.PI / 180); c.fillStyle = t.c;
-  if (t.obj) { drawObject(c, t, k); return c.restore(); }
+  if (t.obj) {
+    const B = t.beams || (t.beams = beamsOf('obj:' + t.obj.name)), L = beamLength(k);
+    if (B.length && k > (B[0][0] === null ? 1.4 : .6) && beamsOn()) { if (/papi/i.test(t.obj.name)) for (const [i, [a, col]] of [B[0], B[0], B[1], B[1]].entries()) drawBeams(c, [[a, col]], [(i - 1.5) * Math.max(L * .5, /set/i.test(t.obj.name) ? t.size * k / 4 : 0), 0], -Math.PI / 2, L); else drawBeams(c, B, [0, 0], -Math.PI / 2, L); }
+    drawObject(c, t, k); return c.restore();
+  }
   if (t.sign) { drawSign(c, t, k * t.z); return c.restore(); }
   if (DIGITS[t.text]) {
     c.beginPath(); for (const q of DIGITS[t.text].split('|')) { q.split(' ').forEach((v, i) => { const [x, y] = v.split(','); c[i ? 'lineTo' : 'moveTo'](x * px / s, y * px / s); }); c.closePath(); } c.fill();
@@ -2540,7 +2576,7 @@ function squared(items) {
   });
 }
 /* One line for the light tools: which way they shine, as in ED's lamp models. */
-const lightHint = id => id === 'afb_spot_red_green' ? 'Green shines to the left of the line, red to the right.' : /^(emb_)?afb_spot_|_inline$/.test(id) ? 'They shine to the left of the line.' : /^(emb_)?app_/.test(id) ? 'They shine along the line: draw from the runway outward.' : /^emb_spot_(white_yellow|white_red|red_yellow)_/.test(id) ? 'Looking along the line you see the first colour, from the other side the second.' : '';
+const lightHint = id => id === 'afb_spot_red_green' ? 'Green shines to the left of the line, red to the right.' : /^(emb_)?afb_spot_|_inline$/.test(id) ? 'They shine to the left of the line.' : /^(emb_)?app_/.test(id) ? 'They shine along the line: draw from the runway outward.' : id === 'taxi_spot_green' ? 'They shine both ways along the line.' : /^emb_spot_(white_yellow|white_red|red_yellow)_/.test(id) ? 'Looking along the line you see the first colour, from the other side the second.' : '';
 function drawProps() {
   const box = $('props'), c = chosen(); box.replaceChildren();
   if (S.tool) {
@@ -2693,7 +2729,10 @@ function drawLayers() {
   }
   if (!q) {
     const has = groundEdge().length, chip = el('span', { className: 'chip' }), key = 'g:' + EDGE, help = el('p', { textContent: has ? 'Draw lines inside this edge. Fences, signs and lights may stand outside.' : 'No outline yet: draw what the photo shows.' }); chip.style.background = '#00ffee'; help.style.cssText = 'margin:2px 10px 8px;font-size:12px;opacity:.8';
-    const r = el('div', { className: 'group' }, el('button', { disabled: !has, onclick: () => { S.hidden.has(key) ? S.hidden.delete(key) : S.hidden.add(key); refresh(); } }, chip, EDGE)); if (has) r.append(tog(S.hidden, key, 'Show', 'Hide', EDGE)); out.unshift(r, help);
+    const r = el('div', { className: 'group' }, el('button', { disabled: !has, onclick: () => { S.hidden.has(key) ? S.hidden.delete(key) : S.hidden.add(key); refresh(); } }, chip, EDGE)); if (has) r.append(tog(S.hidden, key, 'Show', 'Hide', EDGE));
+    const said = el('p', { textContent: 'Every arrow has the colour of the light and points to where it shines. Two arrows: another colour from the other side. Zoom in to see them.' }); said.style.cssText = help.style.cssText;
+    const lamp = 'g:' + BEAMS, dots = el('span', { className: 'chip' }), flip = () => { S.hidden.has(lamp) ? S.hidden.delete(lamp) : S.hidden.add(lamp); refresh(); }; dots.style.background = 'linear-gradient(90deg,#27d17c 33%,#fff 33% 66%,#ff4136 66%)';
+    out.unshift(r, help, el('div', { className: 'group' }, el('button', { onclick: flip }, dots, BEAMS), tog(S.hidden, lamp, 'Show', 'Hide', BEAMS)), said);
   }
   if (S.real.length && !q) {
     const n = realGone(), off = S.real.filter(b => n.has(b.name)).length;
