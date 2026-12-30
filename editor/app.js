@@ -204,13 +204,13 @@ function litBox(t) {
     h('Click on the map to place it. The heading is the direction the text faces: towards the pilot who reads it. Turn it by 180 if it faces away.'), h('Red has digits, L, R and the dash. Yellow has letters, digits and arrows: type < > ^ or ( and ) for slanted ones. Black has letters only.')];
 }
 /* Upright signs of our own, one model for each letter (swiss_sign_red_a, swiss_sign_black_5, ...), so any text works. In the red text | is a thin line and (-) the no-entry sign. The heading is the side the text faces. */
-TYPES.board = { n: 'Upright sign, type your text', g: 'Signs', c: '#a8323f', size: 3, board: { red: '10-28', black: 'A1', side: 'right' } };
+TYPES.board = { n: 'Upright sign, type your text', g: 'Signs', c: '#a8323f', size: 3, board: { red: '10-28', black: 'A1', red2: '', side: 'right' } };
 const BOARD = { ' ': 'gap', '-': 'dash', '|': 'bar', '@': 'noentry', '=': 'end' }, BOARD_CHAR = Object.fromEntries(Object.entries(BOARD).map(([c, n]) => [n, c])), isBoard = i => /^obj:swiss_sign_(red|black)_/.test(i.type);
 const boardPart = i => { const m = /^obj:swiss_sign_(red|black)_(\w+)$/.exec(i.type); return [m[1], m[2].length > 1 ? BOARD_CHAR[m[2]] : m[2].toUpperCase()]; };
 const boardText = (v, look) => { const t = v.toUpperCase().replace(/\s*\|\s*/g, '|'); return look === 'red' ? t.replace(/\(-\)/g, '@').replace(/[^A-Z0-9 |@-]/g, '') : t.replace(/[^A-Z0-9 -]/g, ''); };
 function boardItems(p, rot, q) {
-  const red = boardText(q.red, 'red').trim(), black = boardText(q.black, 'black').trim(), R = [...red].map(c => ['red', c]), B = black ? ['=', ...black, '='].map(c => ['black', c]) : [], a = (rot - 90) * Math.PI / 180;
-  const L = (q.side === 'left' ? [...B, ...R] : [...R, ...B]).map(([look, c]) => { const type = `obj:swiss_sign_${look}_${BOARD[c] || c.toLowerCase()}`; return { type, w: TYPES[type].box[2] - TYPES[type].box[0] }; });
+  const red = boardText(q.red, 'red').trim(), black = boardText(q.black, 'black').trim(), reds = t => [...boardText(t || '', 'red').trim()].map(c => ['red', c]), R = [...red].map(c => ['red', c]), R2 = reds(q.red2), B = black ? ['=', ...black, '='].map(c => ['black', c]) : [], a = (rot - 90) * Math.PI / 180;
+  const L = (R2.length && B.length ? [...R, ...B, ...R2] : q.side === 'left' ? [...B, ...R] : [...R, ...B]).map(([look, c]) => { const type = `obj:swiss_sign_${look}_${BOARD[c] || c.toLowerCase()}`; return { type, w: TYPES[type].box[2] - TYPES[type].box[0] }; });
   let u = -L.reduce((n, l) => n + l.w, 0) / 2; return L.map(l => { const v = u + l.w / 2; u += l.w; return newObject(l.type, rot, [p[0] + v * Math.sin(a), p[1] + v * Math.cos(a)]); });
 }
 /* All parts of the sign that one part belongs to, from left to right as you read it. */
@@ -218,15 +218,16 @@ function boardOf(it) {
   if (!isBoard(it)) return null; const a = (it.rot - 90) * Math.PI / 180, right = i => (i.at[0] - it.at[0]) * Math.sin(a) + (i.at[1] - it.at[1]) * Math.cos(a), out = i => (i.at[0] - it.at[0]) * Math.cos(a) - (i.at[1] - it.at[1]) * Math.sin(a), half = i => (typeOf(i).box[2] - typeOf(i).box[0]) / 2;
   const row = S.items.filter(i => isBoard(i) && Math.abs(Math.cos((i.rot - it.rot) * Math.PI / 180) - 1) < .001 && Math.abs(out(i)) < .1 && Math.abs(right(i)) < 25).sort((x, y) => right(x) - right(y)), k = row.indexOf(it), near = (x, y) => Math.abs(right(y) - right(x) - half(x) - half(y)) < .03; let m = k, n = k;
   while (m > 0 && near(row[m - 1], row[m])) m--; while (n < row.length - 1 && near(row[n], row[n + 1])) n++;
-  const all = row.slice(m, n + 1), P = all.map(boardPart), text = look => P.filter(([l, c]) => l === look && c !== '=').map(([, c]) => c === '@' ? '(-)' : c).join(''), l = right(all[0]) - half(all[0]), e = right(all[all.length - 1]) + half(all[all.length - 1]), mid = (l + e) / 2;
-  return { all, red: text('red'), black: text('black'), side: P[0][0] === 'black' && P[P.length - 1][0] === 'red' ? 'left' : 'right', rot: it.rot, at: [it.at[0] + mid * Math.sin(a), it.at[1] + mid * Math.cos(a)] };
+  const all = row.slice(m, n + 1), P = all.map(boardPart), text = (look, Q = P) => Q.filter(([l, c]) => l === look && c !== '=').map(([, c]) => c === '@' ? '(-)' : c).join(''), l = right(all[0]) - half(all[0]), e = right(all[all.length - 1]) + half(all[all.length - 1]), mid = (l + e) / 2;
+  const first = P.findIndex(q => q[0] === 'black'), last = P.findLastIndex(q => q[0] === 'black'), both = first > 0 && last < P.length - 1;
+  return { all, red: both ? text('red', P.slice(0, first)) : text('red'), red2: both ? text('red', P.slice(last + 1)) : '', black: text('black'), side: P[0][0] === 'black' && P[P.length - 1][0] === 'red' ? 'left' : 'right', rot: it.rot, at: [it.at[0] + mid * Math.sin(a), it.at[1] + mid * Math.cos(a)] };
 }
 const wholeOf = i => typeOf(i).sign && typeOf(i).sign !== 'entry' ? wordOf(i) : isBoard(i) ? boardOf(i).all : [i];
 const chosenBoard = c => { const b = c.length && isBoard(c[0]) ? boardOf(c[0]) : null; return b && c.length === b.all.length && c.every(i => b.all.includes(i)) ? b : null; };
 function boardBox(q, f) {
   const text = (k, n, hint) => row(n, el('input', { type: 'text', value: q[k], size: 14, maxLength: 20, placeholder: hint, onchange: e => f({ [k]: e.target.value }) })), side = el('select', { onchange: e => f({ side: e.target.value }) }, el('option', { value: 'right', textContent: 'right (sign on the right side)' }), el('option', { value: 'left', textContent: 'left (sign on the left side)' })); side.value = q.side;
-  const ready = el('select', { onchange: e => { const [red, black] = e.target.value.split('/'); f({ red, black }); } }, ...[['', 'Choose…'], ['10-28/A1', '10-28, A1'], ['25/A', '25, A'], ['25|CAT I/', '25 | CAT I'], ['25|CAT II/', '25 | CAT II'], ['25-07|CAT II/', '25-07 | CAT II'], ['25|CAT III/', '25 | CAT III'], ['B2/', 'B2'], ['(-)/', 'No entry']].map(([v, n]) => el('option', { value: v, textContent: n })));
-  return [row('Example', ready), text('red', 'Red, white text', '10L-28R'), text('black', 'Black, yellow text', 'B5'), row('Black part', side), el('p', { textContent: 'Letters, digits and the dash work. In the red text, | makes a thin line and (-) the no-entry sign. Leave a field empty if you do not need it.' })];
+  const ready = el('select', { onchange: e => { const [red, black, red2 = ''] = e.target.value.split('/'); f({ red, black, red2 }); } }, ...[['', 'Choose…'], ['10-28/A1', '10-28, A1'], ['25/A', '25, A'], ['A/B/A', 'A, B, A (black in the middle)'], ['25|CAT I/', '25 | CAT I'], ['25|CAT II/', '25 | CAT II'], ['25-07|CAT II/', '25-07 | CAT II'], ['25|CAT III/', '25 | CAT III'], ['B2/', 'B2'], ['(-)/', 'No entry']].map(([v, n]) => el('option', { value: v, textContent: n })));
+  return [row('Example', ready), text('red', 'Red, white text', '10L-28R'), text('black', 'Black, yellow text', 'B5'), text('red2', 'Red after the black', 'empty'), ...(q.red2 && q.black ? [] : [row('Black part', side)]), el('p', { textContent: 'Letters, digits and the dash work. In the red text, | makes a thin line and (-) the no-entry sign. Leave a field empty if you do not need it. For black in the middle, fill in all three.' })];
 }
 /* From above an upright sign is only a thin line, so its face is drawn lying in front of it. */
 function drawBoard(c, i, k) {
