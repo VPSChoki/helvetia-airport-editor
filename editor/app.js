@@ -1291,6 +1291,12 @@ function drawSymbol(c, t, p, rot, k) {
   } else { c.globalAlpha = .6; c.strokeStyle = t.c; c.lineWidth = 1.5; c.strokeRect(-px / 2, -px / 2, px, px); }
   c.restore();
 }
+/* The parked aircraft, seen from above: DCS parks it with the nose (red dot) towards the side where it drives in. Down = nose. */
+const PLANE = [[0, .4], [.06, .27], [.08, .08], [.37, -.13], [.37, -.23], [.08, -.2], [.07, -.29], [.19, -.37], [.19, -.42], [0, -.4]];
+function drawParked(c, w, l) {
+  const u = Math.min(w, l); c.save(); c.globalAlpha *= .85; c.beginPath(); for (const [x, y] of PLANE) c.lineTo(x * u, y * l); for (const [x, y] of [...PLANE].reverse()) c.lineTo(-x * u, y * l); c.closePath(); c.fillStyle = '#eef1f4'; c.fill(); c.strokeStyle = '#1d2329'; c.lineWidth = 1; c.stroke();
+  c.beginPath(); c.arc(0, .4 * l, Math.max(2, Math.min(6, u * .05)), 0, 7); c.fillStyle = '#ff2a2a'; c.fill(); c.restore();
+}
 function drawStand(it, p) {
   if (/^rwy_/.test(it.type)) {                                   // a bar across the runway; the aircraft starts here towards the other end
     ctx.save(); ctx.translate(p[0], p[1]); ctx.rotate((it.rot + 90) * Math.PI / 180); ctx.strokeStyle = ctx.fillStyle = TYPES[it.type] ? TYPES[it.type].c : BLUE; ctx.lineWidth = 3; const s = Math.max(9, 4 * S.view.k);
@@ -1299,7 +1305,7 @@ function drawStand(it, p) {
   const m = /_(\d+)(?:_(\d+))?x(\d+)(?:_(\d+))?m/.exec(it.type), k = S.view.k;
   const w = m ? (+m[1] + (m[2] || 0) / 10 ** (m[2] || '').length) * k : 6 * k, l = m ? (+m[3] + (m[4] || 0) / 10 ** (m[4] || '').length) * k : 6 * k;
   ctx.save(); ctx.translate(p[0], p[1]); ctx.rotate((it.rot + 90) * Math.PI / 180); ctx.strokeStyle = BLUE; ctx.lineWidth = 1.2;      // up = the way the aircraft drives in
-  ctx.strokeRect(-w / 2, -l / 2, w, l); ctx.beginPath(); ctx.moveTo(-w / 6, l / 2 - w / 6); ctx.lineTo(0, l / 2 - w / 3); ctx.lineTo(w / 6, l / 2 - w / 6); ctx.stroke(); ctx.restore();
+  ctx.strokeRect(-w / 2, -l / 2, w, l); drawParked(ctx, w, l); ctx.restore();
 }
 const inView = (P, W, H) => {
   let a = 1e9, b = 1e9, c = -1e9, d = -1e9;
@@ -1438,7 +1444,7 @@ function drawDraft() {
   else if (t.board) { const p = toWorld(S.mouse); for (const i of boardItems(p, litRot(p), t.board)) drawSymbol(ctx, typeOf(i), toScreen(i.at), i.rot, S.view.k); }
   else if (t.lit || t.papi) { for (const i of setOf(toWorld(S.mouse))) drawSymbol(ctx, typeOf(i), toScreen(i.at), i.rot, S.view.k); }
   else if (t.obj) { const p = toWorld(S.mouse); drawSymbol(ctx, t, S.mouse, objectRot(p), S.view.k); }
-  else if (t.solo) { const i = soloSpot(toWorld(S.mouse)); ctx.beginPath(); for (const c of cornersOf(i, 0)) ctx.lineTo(...toScreen(c)); ctx.closePath(); ctx.lineWidth = 2; ctx.strokeStyle = t.c; ctx.stroke(); const e = toScreen(entryOf(i)); ctx.beginPath(); ctx.arc(e[0], e[1], 4, 0, 7); ctx.fillStyle = t.c; ctx.fill(); }
+  else if (t.solo) { const i = soloSpot(toWorld(S.mouse)); ctx.beginPath(); for (const c of cornersOf(i, 0)) ctx.lineTo(...toScreen(c)); ctx.closePath(); ctx.lineWidth = 2; ctx.strokeStyle = t.c; ctx.stroke(); drawStand(i, toScreen(i.at)); const e = toScreen(entryOf(i)); ctx.beginPath(); ctx.arc(e[0], e[1], 4, 0, 7); ctx.fillStyle = t.c; ctx.fill(); }
   else if (t.zutritt || t.nowalk) drawSymbol(ctx, TYPES[t.zutritt ? zutrittType(t.zutritt) : nowalkType(t.nowalk)], toScreen(here), lineRot(here), S.view.k);
   else if (t.octagon || t.road) drawSymbol(ctx, TYPES[t.octagon ? octagonType(t.octagon) : roadType(t.road)], toScreen(here), lineRot(here), S.view.k);
   else if (t.halt) drawSymbol(ctx, TYPES[haltType(t.halt)], toScreen(here), lineRot(here), S.view.k);
@@ -1732,6 +1738,7 @@ function placeSpots(line) {
   const n = parkItems(line), ids = n.map(i => i.id), old = S.park ? S.park.ids : [];
   S.park = { line, ids, items: n }; commit([...S.items.filter(i => !old.includes(i.id)), ...n], ids);
 }
+const NOSE = 'Red dot = nose of the parked plane. It must look towards the taxi lane, so that the plane can taxi straight out.';
 const spotSize = (now, f) => { const s = el('select', { onchange: e => f(e.target.value) }, ...SPOTS.map(v => el('option', { value: 'stand_' + v, textContent: metres(v) }))); s.value = now; return row('Size', s); };
 const routeSize = (now, f) => { const s = el('select', { onchange: e => f(e.target.value) }, ...(/^runway/.test(now) ? RUNWAYS : ROUTES).map(v => el('option', { value: v, textContent: metres(v.replace(/^[a-z]+_/, '')) }))); s.value = now; return row('Width', s); };
 function parkBox(f) {
@@ -2662,8 +2669,8 @@ function drawProps() {
     else if (t.icao !== 'lamps') box.append(...[...(paintOf(S.tool) === null ? [] : ['Ctrl and click on a painted line: drawn by itself, in this type. Ctrl and drag a box: all lines of this colour.']), 'Click: straight line with a sharp corner.', 'Click and drag: curve.', 'After a curve, click its point again: straight from there.', 'Shift: steps of 45°.', 'Crooked box: click it, then "Make rectangular".', 'Square: draw one side, press Enter and Esc, then "Box to the left" or "right".', 'Click the first point: close the shape.', 'Enter: finish and draw the next one. Esc: stop drawing.', 'Double-click or right mouse button: finish and change this line.'].map(t => el('p', { textContent: t })));
     if (t.arms) { box.append(el('p', { textContent: ARMS }), el('p', { textContent: TALL })); if (!(S.draft && S.draft.extend)) box.append(btn('Turn sides', () => { S.armsRight = !S.armsRight; canvas.focus(); refresh(); }, { title: 'The barbed wire leans to the other side.' })); }
     if (t.fam && !(S.draft && S.draft.extend)) box.append(widthBox(S.tool, t.fam, v => { S.tool = v; keepWidth(v); canvas.focus(); refresh(); }));
-    if (t.park) box.append(...parkBox(() => { canvas.focus(); refresh(); }), el('p', { textContent: 'Start on a taxi route (dashed blue line), draw to the middle of the parking spot, and press Enter. The aircraft drives in along the last piece.' }));
-    if (t.solo) box.append(spotSize(t.solo, v => { t.solo = v; canvas.focus(); refresh(); }), row('Drives in towards °', num(t.turn, v => { t.turn = (v % 360 + 360) % 360; canvas.focus(); draw(); }, { placeholder: 'auto' })), el('p', { textContent: 'Click near the end of a taxi route (dashed blue line): the spot joins it and turns by itself. Click again for the next one, Esc to stop.' }), el('p', { textContent: 'Away from a route it follows the nearest yellow line. A red ring means that no taxi route leads there yet, so AI planes cannot taxi to it.' }));
+    if (t.park) box.append(...parkBox(() => { canvas.focus(); refresh(); }), el('p', { textContent: 'Start on a taxi route (dashed blue line), draw to the middle of the parking spot, and press Enter. The aircraft drives in along the last piece and parks with the nose (red dot) back towards the route.' }));
+    if (t.solo) box.append(spotSize(t.solo, v => { t.solo = v; canvas.focus(); refresh(); }), row('Nose towards °', num(t.turn === null ? null : (t.turn + 180) % 360, v => { t.turn = (v % 360 + 540) % 360; canvas.focus(); draw(); }, { placeholder: 'auto' })), el('p', { textContent: NOSE }), el('p', { textContent: 'Click near the end of a taxi route (dashed blue line): the spot joins it and turns by itself. Click again for the next one, Esc to stop.' }), el('p', { textContent: 'Away from a route it follows the nearest yellow line. A red ring means that no taxi route leads there yet, so AI planes cannot taxi to it.' }));
     if (t.spot) { const z = el('select', { onchange: e => { t.spot = e.target.value; canvas.focus(); refresh(); } }, ...HELI.map(v => el('option', { value: v, textContent: metres(v.slice(6, -8)) }))); z.value = t.spot; box.append(row('Size', z), el('p', { textContent: t.hint })); }
     if (t.route) box.append(routeSize(t.route, v => { t.route = v; canvas.focus(); refresh(); }), el('p', { textContent: t.strip ? 'Click where the aircraft starts at one end, then at the other end, and press Enter. The runway line and both end markers are made. Then lead a taxi route to each end marker.' : 'Start and end exactly on another route: the light blue ring shows that it connects.' }));
     if (t.icao) box.append(el('p', { textContent: t.hint }));
@@ -2693,6 +2700,7 @@ function drawProps() {
   if (S.park && c.length === S.park.ids.length && c.every(i => S.park.items.includes(i))) return box.append(...parkBox(() => placeSpots(S.park.line)), el('p', { textContent: 'Change the numbers until the spots fit the photo. Enter: draw the next one.' }), btn('Delete', removeSelected, { className: 'danger' }));
   if (overlaps().some(i => c.includes(i))) box.append(el('p', { textContent: 'This parking spot lies on another one (orange boxes). The TDK reports a collision. Choose a smaller size or move it away.' }));
   if (c.some(i => i.at) && c.every(i => /^(stand|taxiway)_/.test(i.type) && !/_na$/.test(i.type))) box.append(spotSize((c.find(i => i.at) || {}).type, v => change(c, i => ({ type: i.at ? v : routeOf(v) }))));
+  if (c.length && c.every(i => i.at && /^stand_/.test(i.type))) box.append(el('p', { textContent: NOSE }), btn(c.length > 1 ? 'Turn all noses around' : 'Turn the nose around', () => change(c, i => ({ rot: (i.rot + 180) % 360 })), { title: 'The spot stays where it is; only the plane turns by 180°.' }));
   if (padChosen(c)) Object.assign(TYPES[S.pad.tool], { text: S.pad.text, text2: S.pad.text2 });
   if (padChosen(c)) return box.append(...padBox(S.pad.tool, remakePad), row('Turn by °', num(0, v => v && transform(c, v, 1))), el('p', { textContent: 'Drag it onto the photo, turn it with the green dot, and change the numbers until it fits. Enter: place another one.' }), btn('Delete', removeSelected, { className: 'danger' }));
   const runway = numberOf(c); if (runway) box.append(row('Runway number', el('input', { type: 'text', value: runway.text, size: 5, maxLength: 3, onchange: e => {
