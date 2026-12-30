@@ -1276,7 +1276,7 @@ function drawSymbol(c, t, p, rot, k) {
   c.save(); c.translate(p[0], p[1]); c.rotate(rot * Math.PI / 180); c.fillStyle = t.c;
   if (t.obj) {
     const B = t.beams || (t.beams = beamsOf('obj:' + t.obj.name)), L = beamLength(k);
-    if (B.length && k > (B[0][0] === null ? 1.4 : .6) && beamsOn()) { if (/papi/i.test(t.obj.name)) for (const [i, [a, col]] of (/_l$/i.test(t.obj.name) ? [B[1], B[1], B[0], B[0]] : [B[0], B[0], B[1], B[1]]).entries()) drawBeams(c, [[a, col]], [(i - 1.5) * Math.max(L * .5, /set/i.test(t.obj.name) ? t.size * k / 4 : 0), 0], -Math.PI / 2, L); else drawBeams(c, B, [0, 0], -Math.PI / 2, L); }
+    if (B.length && k > (B[0][0] === null ? 1.4 : .6) && beamsOn()) { if (/papi/i.test(t.obj.name)) for (const [i, [a, col]] of (/_l$/i.test(t.obj.name) ? [B[1], B[1], B[0], B[0]] : /set/i.test(t.obj.name) ? [B[0], B[0], B[1], B[1]] : B).entries()) drawBeams(c, [[a, col]], [(i - (/set/i.test(t.obj.name) ? 1.5 : .5)) * Math.max(L * .5, /set/i.test(t.obj.name) ? t.size * k / 4 : 0), 0], -Math.PI / 2, L); else drawBeams(c, B, [0, 0], -Math.PI / 2, L); }
     drawObject(c, t, k); return c.restore();
   }
   if (t.sign) { drawSign(c, t, k * t.z); return c.restore(); }
