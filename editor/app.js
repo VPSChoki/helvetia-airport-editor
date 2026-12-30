@@ -166,7 +166,7 @@ function pictureOf(m) {
 }
 /* The point p seen from an object: [to its right, to its front]. */
 const seenFrom = (it, p) => { const a = it.rot * Math.PI / 180, e = p[0] - it.at[0], n = p[1] - it.at[1]; return [e * Math.cos(a) - n * Math.sin(a), e * Math.sin(a) + n * Math.cos(a)]; };
-const inBox = (it, p, tol) => { const b = typeOf(it).box, [x, y] = seenFrom(it, p); return x > b[0] - tol && x < b[2] + tol && y > b[1] - tol && y < b[3] + tol; };
+const inBox = (it, p, tol) => { const b = typeOf(it).box, [x, y] = seenFrom(it, p); return x > b[0] - tol && x < b[2] + tol && y > b[1] - tol && y < b[3] + tol + (isBoard(it) ? .7 : 0); };      // the face of an upright sign is drawn in front of it
 /* Lit signs from typed text, and the four PAPI lamps in a row: made of the models in the catalogue. The heading is the direction the text or the light faces. */
 Object.assign(TYPES, {
   lit: { n: 'Lit sign, type the text', g: OBJECTS, c: '#e58a3a', sub: true, lit: { text: '10-28', look: 'red' } },
@@ -203,10 +203,46 @@ function litBox(t) {
   return [row('Text', el('input', { type: 'text', value: t.lit.text, size: 14, maxLength: 24, oninput: e => { t.lit.text = e.target.value; say(); } })), row('Colour', z), note, row('Heading °', num(S.objRot, v => { S.objRot = (v % 360 + 360) % 360; canvas.focus(); draw(); }, { placeholder: 'auto' })),
     h('Click on the map to place it. The heading is the direction the text faces: towards the pilot who reads it. Turn it by 180 if it faces away.'), h('Red has digits, L, R and the dash. Yellow has letters, digits and arrows: type < > ^ or ( and ) for slanted ones. Black has letters only.')];
 }
+/* Upright signs of our own, one model for each letter (swiss_sign_red_a, swiss_sign_black_5, ...), so any text works. In the red text | is a thin line and (-) the no-entry sign. The heading is the side the text faces. */
+TYPES.board = { n: 'Upright sign, type your text', g: 'Signs', c: '#a8323f', size: 3, board: { red: '10-28', black: 'A1', side: 'right' } };
+const BOARD = { ' ': 'gap', '-': 'dash', '|': 'bar', '@': 'noentry', '=': 'end' }, BOARD_CHAR = Object.fromEntries(Object.entries(BOARD).map(([c, n]) => [n, c])), isBoard = i => /^obj:swiss_sign_(red|black)_/.test(i.type);
+const boardPart = i => { const m = /^obj:swiss_sign_(red|black)_(\w+)$/.exec(i.type); return [m[1], m[2].length > 1 ? BOARD_CHAR[m[2]] : m[2].toUpperCase()]; };
+const boardText = (v, look) => { const t = v.toUpperCase().replace(/\s*\|\s*/g, '|'); return look === 'red' ? t.replace(/\(-\)/g, '@').replace(/[^A-Z0-9 |@-]/g, '') : t.replace(/[^A-Z0-9 -]/g, ''); };
+function boardItems(p, rot, q) {
+  const red = boardText(q.red, 'red').trim(), black = boardText(q.black, 'black').trim(), R = [...red].map(c => ['red', c]), B = black ? ['=', ...black, '='].map(c => ['black', c]) : [], a = (rot - 90) * Math.PI / 180;
+  const L = (q.side === 'left' ? [...B, ...R] : [...R, ...B]).map(([look, c]) => { const type = `obj:swiss_sign_${look}_${BOARD[c] || c.toLowerCase()}`; return { type, w: TYPES[type].box[2] - TYPES[type].box[0] }; });
+  let u = -L.reduce((n, l) => n + l.w, 0) / 2; return L.map(l => { const v = u + l.w / 2; u += l.w; return newObject(l.type, rot, [p[0] + v * Math.sin(a), p[1] + v * Math.cos(a)]); });
+}
+/* All parts of the sign that one part belongs to, from left to right as you read it. */
+function boardOf(it) {
+  if (!isBoard(it)) return null; const a = (it.rot - 90) * Math.PI / 180, right = i => (i.at[0] - it.at[0]) * Math.sin(a) + (i.at[1] - it.at[1]) * Math.cos(a), out = i => (i.at[0] - it.at[0]) * Math.cos(a) - (i.at[1] - it.at[1]) * Math.sin(a), half = i => (typeOf(i).box[2] - typeOf(i).box[0]) / 2;
+  const row = S.items.filter(i => isBoard(i) && Math.abs(Math.cos((i.rot - it.rot) * Math.PI / 180) - 1) < .001 && Math.abs(out(i)) < .1 && Math.abs(right(i)) < 25).sort((x, y) => right(x) - right(y)), k = row.indexOf(it), near = (x, y) => Math.abs(right(y) - right(x) - half(x) - half(y)) < .03; let m = k, n = k;
+  while (m > 0 && near(row[m - 1], row[m])) m--; while (n < row.length - 1 && near(row[n], row[n + 1])) n++;
+  const all = row.slice(m, n + 1), P = all.map(boardPart), text = look => P.filter(([l, c]) => l === look && c !== '=').map(([, c]) => c === '@' ? '(-)' : c).join(''), l = right(all[0]) - half(all[0]), e = right(all[all.length - 1]) + half(all[all.length - 1]), mid = (l + e) / 2;
+  return { all, red: text('red'), black: text('black'), side: P[0][0] === 'black' && P[P.length - 1][0] === 'red' ? 'left' : 'right', rot: it.rot, at: [it.at[0] + mid * Math.sin(a), it.at[1] + mid * Math.cos(a)] };
+}
+const wholeOf = i => typeOf(i).sign && typeOf(i).sign !== 'entry' ? wordOf(i) : isBoard(i) ? boardOf(i).all : [i];
+const chosenBoard = c => { const b = c.length && isBoard(c[0]) ? boardOf(c[0]) : null; return b && c.length === b.all.length && c.every(i => b.all.includes(i)) ? b : null; };
+function boardBox(q, f) {
+  const text = (k, n, hint) => row(n, el('input', { type: 'text', value: q[k], size: 14, maxLength: 20, placeholder: hint, onchange: e => f({ [k]: e.target.value }) })), side = el('select', { onchange: e => f({ side: e.target.value }) }, el('option', { value: 'right', textContent: 'right (sign on the right side)' }), el('option', { value: 'left', textContent: 'left (sign on the left side)' })); side.value = q.side;
+  const ready = el('select', { onchange: e => { const [red, black] = e.target.value.split('/'); f({ red, black }); } }, ...[['', 'Choose…'], ['10-28/A1', '10-28, A1'], ['25/A', '25, A'], ['25|CAT I/', '25 | CAT I'], ['25|CAT II/', '25 | CAT II'], ['25-07|CAT II/', '25-07 | CAT II'], ['25|CAT III/', '25 | CAT III'], ['B2/', 'B2'], ['(-)/', 'No entry']].map(([v, n]) => el('option', { value: v, textContent: n })));
+  return [row('Example', ready), text('red', 'Red, white text', '10L-28R'), text('black', 'Black, yellow text', 'B5'), row('Black part', side), el('p', { textContent: 'Letters, digits and the dash work. In the red text, | makes a thin line and (-) the no-entry sign. Leave a field empty if you do not need it.' })];
+}
+/* From above an upright sign is only a thin line, so its face is drawn lying in front of it. */
+function drawBoard(c, i, k) {
+  const [look, ch] = boardPart(i), b = TYPES[i.type].box, w = (b[2] - b[0]) * k, h = Math.max(.8 * k, 3), ink = look === 'red' ? '#fff' : '#ffd21f';
+  c.save(); c.rotate(Math.PI); c.fillStyle = look === 'red' ? '#b3202c' : '#111'; c.fillRect(-w / 2 - .3, 0, w + .6, h);
+  if (look === 'black') { c.fillStyle = ink; if (ch === '=') c.fillRect(-w / 2, 0, w, h); else { c.fillRect(-w / 2 - .3, 0, w + .6, Math.max(.05 * k, .5)); c.fillRect(-w / 2 - .3, h - Math.max(.05 * k, .5), w + .6, Math.max(.05 * k, .5)); } }
+  c.fillStyle = ink; c.strokeStyle = ink;
+  if (ch === '|') c.fillRect(-w / 2, 0, Math.max(w, .7), h); else if (ch === '@') { c.lineWidth = .05 * k; c.beginPath(); c.arc(0, h / 2, .31 * k, 0, 7); c.stroke(); c.fillRect(-.2 * k, h / 2 - .05 * k, .4 * k, .1 * k); }
+  else if (/[A-Z0-9-]/.test(ch) && k > 4) { c.font = `bold ${.56 * k}px Arial, sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.save(); c.translate(0, h / 2 + .03 * k); c.scale(.92, 1); c.fillText(ch, 0, 0); c.restore(); }
+  c.fillStyle = '#555'; c.fillRect(-w / 2 - .3, -Math.max(.08 * k, 1), w + .6, Math.max(.08 * k, 1)); c.restore();
+}
 /* See-through buildings: only the fill gets thin; outline, door side and door numbers stay. The lines are then drawn over the building and are clicked first. */
 let seeBuildings = localStorage.seeBuildings === '1';
 const clearOf = t => seeBuildings && !!t.obj && !t.obj.mark;
 function drawObject(c, t, k) {
+  if (t.obj.tile) return drawBoard(c, { type: 'obj:' + t.obj.name }, k);
   const [l, b, r, f] = t.box, x = l * k, y = -f * k, w = Math.max((r - l) * k, 3), h = Math.max((f - b) * k, 3), i = w > 6 && h > 6 && pictureOf(t.obj);
   const full = c.globalAlpha; if (c === ctx && clearOf(t)) c.globalAlpha = full * .25;
   if (i) c.drawImage(i, x, y, w, h); else { c.globalAlpha *= .75; c.fillRect(x, y, w, h); c.globalAlpha /= .75; }
@@ -1398,6 +1434,7 @@ function drawDraft() {
   else if (t.click) { const it = icaoPlace(S.tool, toWorld(S.mouse)); if (typeof it !== 'string') for (const i of icaoItems(it, t)) drawLine(ctx, typeOf(i), i.pts.map(toScreen), S.view.k); }
   else if (t.pad) drawPad(ctx, S.tool, here, padRot(here), S.view.k, toScreen);
   else if (t.write) signItems(S.tool, here, lineRot(here), undefined, undefined, undefined, undefined, S.redEdge).sort((a, b) => !a.pts - !b.pts).forEach(i => i.pts ? drawLine(ctx, typeOf(i), i.pts.map(toScreen), S.view.k) : drawSymbol(ctx, typeOf(i), toScreen(i.at), i.rot, S.view.k));
+  else if (t.board) { const p = toWorld(S.mouse); for (const i of boardItems(p, litRot(p), t.board)) drawSymbol(ctx, typeOf(i), toScreen(i.at), i.rot, S.view.k); }
   else if (t.lit || t.papi) { for (const i of setOf(toWorld(S.mouse))) drawSymbol(ctx, typeOf(i), toScreen(i.at), i.rot, S.view.k); }
   else if (t.obj) { const p = toWorld(S.mouse); drawSymbol(ctx, t, S.mouse, objectRot(p), S.view.k); }
   else if (t.solo) { const i = soloSpot(toWorld(S.mouse)); ctx.beginPath(); for (const c of cornersOf(i, 0)) ctx.lineTo(...toScreen(c)); ctx.closePath(); ctx.lineWidth = 2; ctx.strokeStyle = t.c; ctx.stroke(); const e = toScreen(entryOf(i)); ctx.beginPath(); ctx.arc(e[0], e[1], 4, 0, 7); ctx.fillStyle = t.c; ctx.fill(); }
@@ -2225,6 +2262,7 @@ canvas.addEventListener('pointerdown', e => {
     if (t.click) { const tool = S.tool, it = icaoPlace(tool, w); if (typeof it === 'string') message(it); else { S.tool = null; cutLine(it, tool); } return refresh(); }
     if (t.pad) { const tool = S.tool; S.tool = null; placePad(tool, p, padRot(p)); S.tool = countOn(tool); return refresh(); }
     if (t.write) { const n = signItems(S.tool, p, lineRot(p), undefined, undefined, undefined, undefined, S.redEdge); if (n.length) commit([...S.items, ...n], n.map(i => i.id)); S.tool = countOn(S.tool); return refresh(); }
+    if (t.board) { const n = boardItems(w, litRot(w), t.board); if (!n.length) message('Type a text first.'); else { commit([...S.items, ...n], n.map(i => i.id)); S.tool = null; } return refresh(); }
     if (t.lit || t.papi) { const n = setOf(w); if (!n.length) message(t.papi ? 'No runway for AI planes close to this place, or the editor needs a restart.' : 'Type a text first.'); else { commit([...S.items, ...n], n.map(i => i.id)); S.tool = null; } return refresh(); }
     if (t.obj) { const it = { id: newId(), layer: t.obj.mark ? 'markings' : 'objects', src: null, dirty: true, type: S.tool, rot: objectRot(w), at: [w[0], w[1], height(w)] }; commit([...S.items, it], [it.id]); S.tool = null; return refresh(); }
     if (t.solo) { const it = soloSpot(w); commit([...S.items, it], [it.id]); return refresh(); }      // the tool stays on for the next one
@@ -2310,7 +2348,7 @@ function drop(e) {
   const d = S.drag; S.drag = null; if (!d) return;
   if (d.kind === 'pan' && !d.moved) {
     if (d.button === 2 && S.draft) finish();
-    else if (d.button === 0) { S.point = null; if (!d.add) S.sel.clear(); if (d.click) { const on = S.sel.has(d.click.id); for (const i of typeOf(d.click).sign && typeOf(d.click).sign !== 'entry' ? wordOf(d.click) : [d.click]) on ? S.sel.delete(i.id) : S.sel.add(i.id); } }
+    else if (d.button === 0) { S.point = null; if (!d.add) S.sel.clear(); if (d.click) { const on = S.sel.has(d.click.id); for (const i of wholeOf(d.click)) on ? S.sel.delete(i.id) : S.sel.add(i.id); } }
   } else if (/pt|move|round|ctl|size|turn/.test(d.kind) && d.moved) { const now = S.items; S.items = d.before; commit(now); }
   else if (d.real) { if (e.type === 'pointerup') realDrop(d, at(e)); }
   else if (d.kind === 'auto') { const q = at(e), a = toWorld(d.from), b = toWorld(q); if (e.type === 'pointerup' && d.miss) { if (Math.hypot(q[0] - d.from[0], q[1] - d.from[1]) >= 6) findMissed(a, b); else { const i = missedNow().findIndex(m => m.P.some((p, k) => k && nearestOnSegment(a, m.P[k - 1], p).d < 9 / S.view.k)); if (i >= 0) S.missed.i = i; } refresh(); } else if (e.type === 'pointerup' && d.net) { Math.hypot(q[0] - d.from[0], q[1] - d.from[1]) < 6 ? makeRoutes(a) : makeRoutes(a, b); refresh(); } else if (e.type === 'pointerup') Math.hypot(q[0] - d.from[0], q[1] - d.from[1]) < 6 ? trace(a, null, d.as) : trace(a, b, d.as); }
@@ -2327,7 +2365,7 @@ canvas.addEventListener('dblclick', e => {
   const s = at(e), h = handles().find(h => h.kind === 'pt' && Math.hypot(h.p[0] - s[0], h.p[1] - s[1]) < 9), it = chosen()[0];
   const c = !h && handles().find(h => h.kind === 'ctl' && Math.hypot(h.p[0] - s[0], h.p[1] - s[1]) < 9);
   if (c) return change([it], x => ({ pts: x.pts.map((p, i) => { if (i !== c.i) return p; const H = handlesOf(x.pts, i); H[c.side] = [0, 0]; return withHandles(p, ...H); }) }));
-  const g = !h && hit(s); if (g && typeOf(g).sign && typeOf(g).sign !== 'entry') { S.sel = new Set(wordOf(g).map(i => i.id)); return refresh(); }
+  const g = !h && hit(s); if (g && wholeOf(g).length > 1) { S.sel = new Set(wholeOf(g).map(i => i.id)); return refresh(); }
   if (h) change([it], x => ({ smooth: true, pts: x.pts.map((p, i) => i === h.i ? [p[0], p[1], p[2], x.smooth && p[3] ? 0 : x.smooth ? 1 : 0] : x.smooth ? p : [p[0], p[1], p[2], 1, p[4] || 0]) }));
 });
 canvas.addEventListener('wheel', e => {
@@ -2477,7 +2515,7 @@ $('tabLines').onclick = () => showTab(false); $('tabObjects').onclick = () => sh
 /* The list of buildings, by kind, with a small picture and the size. */
 function buildModels() {
   const words = $('modelSearch').value.trim().toLowerCase().split(/\s+/), out = []; let g = null;
-  for (const m of [...MODELS].sort((a, b) => (/^Swiss/.test(b.group) * 2 + !!b.mark) - (/^Swiss/.test(a.group) * 2 + !!a.mark))) {
+  for (const m of MODELS.filter(m => !m.tile).sort((a, b) => (/^Swiss/.test(b.group) * 2 + !!b.mark) - (/^Swiss/.test(a.group) * 2 + !!a.mark))) {
     if (!words.every(w => (m.title + ' ' + m.name + ' ' + m.group).toLowerCase().includes(w))) continue;
     if (m.group !== g) {
       out.push(el('h2', { textContent: g = m.group }));
@@ -2504,7 +2542,7 @@ const toolSearch = el('input', { type: 'search', id: 'toolSearch', placeholder: 
   nothing.hidden = n > 0;
 } }), nothing = el('p', { textContent: 'Nothing found.', hidden: true });
 toolSearch.setAttribute('aria-label', 'Search lines, signs and lights'); toolSearch.style.cssText = 'width:calc(100% - 16px);margin:8px 8px 0'; nothing.style.margin = '8px';
-const FIRST = ['afb_spot_red_green', 'lamp_one', 'lamp_row'], first = id => FIRST.includes(id) ? FIRST.indexOf(id) : 9;      // first in the list of lights: people look for them
+const FIRST = ['board', 'afb_spot_red_green', 'lamp_one', 'lamp_row'], first = id => FIRST.includes(id) ? FIRST.indexOf(id) : 9;      // first in the list of lights: people look for them
 function buildPalette() {
   $('palette').append(toolSearch, nothing);
   for (const g of [...GROUPS, TAXI]) {
@@ -2522,6 +2560,7 @@ function buildPalette() {
       else if (t.halt) drawSymbol(x, TYPES.marking_nostop_300, [46, 21], 0, 10);
       else if (t.warn) drawSymbol(x, TYPES.marking_warn_left_200, [46, 27], 0, 22);
       else if (t.dot) drawSymbol(x, TYPES.marking_dot_blue_edge, [46, 22], 0, 26);
+      else if (t.board) { x.fillStyle = '#b3202c'; x.fillRect(8, 10, 50, 20); x.fillStyle = '#111'; x.fillRect(58, 10, 26, 20); x.strokeStyle = '#ffd21f'; x.lineWidth = 1.5; x.strokeRect(59, 11, 24, 18); x.fillStyle = '#ccc'; x.fillRect(16, 30, 3, 6); x.fillRect(72, 30, 3, 6); x.font = 'bold 14px Arial, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#fff'; x.fillText('10-28', 33, 21); x.fillStyle = '#ffd21f'; x.fillText('A1', 71, 21); }
       else if (t.sign) drawSymbol(x, t, [46, 22], 0, 9);
       else if (t.text || t.size) drawSymbol(x, { ...t, size: 9 }, [46, 22], 0, 3.4);
       else if (id === 'lamp_one' || t.icao === 'lamps') { x.lineWidth = 1; for (const v of id === 'lamp_one' ? [46] : [12, 80]) { drawBeams(x, TYPES.emb_spot_white_white_30m.beams, [v, 22], 0, id === 'lamp_one' ? 30 : 0); drawLamp(x, [], [v, 22], 0, 6, '#fff'); } if (t.icao) stroke(x, [[22, 22], [70, 22]], 1.5, '#fff', [5, 4]); }
@@ -2534,7 +2573,7 @@ function buildPalette() {
       else if (t.hold) drawLine(x, t, [[0, 22], [100, 22]], t.hold.ils ? 22 : 32 / t.w);
       else if (t.comb) drawLine(x, t, t.comb.side ? [[4, 14], [92, 14]] : [[8, 22], [92, 22]], t.comb.side ? 5 : 8);
       else drawLine(x, { ...t, cut: t.cut && (t.zip ? [1, .2] : [.9, .6]), gap: t.gap && Math.max(2, t.gap / 10) }, [[0, 22], [92, 22]], t.g === 'Lights' ? 11 : t.w > 2 ? (t.w > 4 ? 5 : 8) : t.w > .7 ? 22 : 20);
-      const b = el('button', { onclick: () => { S.button = id; if (id === 'lamp_one') S.objRot = null; setTool(id === 'lamp_one' ? S.kept[id] || 'obj:emb_spot_white_white' : S.kept[id] || narrowEdge(id) || id); }, title: t.icao ? t.hint : '' }, c, t.n); b.dataset.tool = id; b.setAttribute('aria-pressed', 'false'); $('palette').append(b);
+      const b = el('button', { onclick: () => { S.button = id; if (id === 'lamp_one') S.objRot = null; if (id === 'board') S.objRot = null; setTool(id === 'lamp_one' ? S.kept[id] || 'obj:emb_spot_white_white' : S.kept[id] || narrowEdge(id) || id); }, title: t.icao ? t.hint : '' }, c, t.n); b.dataset.tool = id; b.setAttribute('aria-pressed', 'false'); $('palette').append(b);
     }
   }
 }
@@ -2614,6 +2653,7 @@ function drawProps() {
     else if (t.auto) box.append(el('p', { textContent: 'Click on a painted line in the photo: it is drawn to its end.' }), el('p', { textContent: 'Or drag a box: all lines inside are drawn.' }), ...autoBox(t), el('p', { textContent: 'Roofs, fences and letters can look like paint. Draw the box close around the lines, and check them.' }));
     else if (t.write) box.append(row('Text', el('input', { type: 'text', value: t.text, size: 14, maxLength: 24, oninput: e => { t.text = e.target.value; draw(); } })), t.write === 'mixed' ? '' : row('Second line', el('input', { type: 'text', value: t.text2 || '', size: 14, maxLength: 24, oninput: e => { t.text2 = e.target.value; draw(); } })), el('p', { textContent: t.hint + ' Letters, digits, dot, dash and slash work.' + (/yellow|black|mixed|blue|green|orange/.test(t.write) ? ' Arrows: type < > ^ or ( and ) for slanted ones.' : '') }), el('p', { textContent: 'Click on the map to place it. It follows the nearest yellow line; use "Turn by" to turn it.' }));
     else if (t.pad) box.append(...padBox(S.tool, () => { canvas.focus(); refresh(); }), ...(t.text === undefined ? [] : countBox(t)), el('p', { textContent: 'Click on the map to place it. You can change the sizes afterwards too.' }));
+    else if (t.board) box.append(...boardBox(t.board, v => { Object.assign(t.board, v); canvas.focus(); refresh(); }), row('Heading °', num(S.objRot, v => { S.objRot = (v % 360 + 360) % 360; canvas.focus(); draw(); }, { placeholder: 'auto' })), el('p', { textContent: 'Click on the map to place it. It stands upright beside the taxiway; the drawing shows its face lying on the ground, on the side from where you read it. Turn it with the green dot.' }));
     else if (t.lit || t.papi) box.append(...litBox(t));
     else if (t.obj) box.append(...(S.button === 'lamp_one' ? [lampKind()] : []), el('p', { textContent: 'Click on the map to place it. Enter: place another one like it.' + (t.obj.front ? ' The green edge with the arrow is the ' + (t.obj.door === 'Door' ? 'door' : 'front') + ' side.' : '') + (t.obj.doors ? ' The white numbers are the door numbers; zoom in if you do not see them.' : '') }), row('Heading °', num(S.objRot, v => { S.objRot = (v % 360 + 360) % 360; canvas.focus(); draw(); }, { placeholder: 'auto' })), el('p', { textContent: 'Size: ' + [t.box[2] - t.box[0], t.box[3] - t.box[1], t.box[4]].map(v => v.toFixed(1)).join(' x ') + ' m (width, length, height).' }));
     else if (t.click) return box.append(el('p', { textContent: t.hint }), el('p', { textContent: 'You can change all sizes after the click. The photo is right when it differs. Enter: place another one.' }), btn('Stop drawing', () => setTool(null)));
@@ -2645,7 +2685,7 @@ function drawProps() {
   if (!c.length) return box.append(el('h2', { textContent: 'Nothing selected' }), el('p', { textContent: 'Pick something on the left to draw it, or click a line on the map to change it.' }),
     el('p', { textContent: 'Drag to move the map and use the wheel to zoom. Shift and drag selects everything in a box. Ctrl and click adds to the selection.' }));
   const it = c[0], t = typeOf(it), one = c.length === 1, can = c.some(editable), lines = c.filter(i => i.pts);
-  box.append(el('h2', { textContent: one ? t.n : signOf(c) ? 'Sign' : c.length + ' selected' }));
+  box.append(el('h2', { textContent: chosenBoard(c) ? 'Upright sign' : one ? t.n : signOf(c) ? 'Sign' : c.length + ' selected' }));
   if (one) box.append(el('p', { textContent: it.pts ? `${lengthOf(path(it)).toFixed(1)} m long, ${it.pts.length} points` : `Heading ${it.rot.toFixed(1)}°` }));
   if (!can) return box.append(el('p', { textContent: it.layer === 'taxi' && !isTaxi(it.type) ? 'The runway of the taxi network can\'t be changed here.' : 'This is locked. Unlock it in the layers below.' }));
   if (S.cut && c.length === S.cut.ids.length && c.every(i => S.cut.ids.includes(i.id))) return box.append(...cutBox(S.cut.tool, () => cutLine(S.cut.it, S.cut.tool, S.cut.ids)), ...cutShape(), ...(TYPES[S.cut.tool].hold || /^icao_(ladder|inter)$/.test(S.cut.tool) ? [btn('Open the centre line, 0.9 m', openCentre, { title: 'The yellow centre line stops 0.9 m before this hold line and starts again 0.9 m behind it.' })] : []), el('p', { textContent: 'Change the numbers until the pieces fit the photo. Enter: draw the next one.' }), btn('Delete', removeSelected, { className: 'danger' }));
@@ -2668,7 +2708,8 @@ function drawProps() {
   else if (c.every(isWarn)) box.append(...warnBox(t, v => change(c, i => ({ type: warnType({ side: typeOf(i).side, way: typeOf(i).way, ...v }) }))));
   else if (c.every(isDot)) box.append(...dotBox(dotParts(it.type), v => change(c, i => { const o = { ...dotParts(i.type), ...v }; return { type: dotType(o.colour, o.edge, o.zk) }; })));
   else if (one && t.sign) box.append(sizeBox(t.zk, v => change([it], () => ({ type: t.base + (v && '_' + v) })), t.base));
-  if (one && t.obj) {
+  const board = chosenBoard(c); if (board) box.append(...boardBox(board, v => { const n = boardItems(board.at, board.rot, { ...board, ...v }); if (!n.length) return refresh(); commit([...S.items.filter(i => !board.all.includes(i)), ...n], n.map(i => i.id)); }));
+  if (one && t.obj && !t.obj.tile) {
     const s = el('select', { onchange: e => change([it], () => ({ type: e.target.value })) }, ...MODELS.filter(m => m.group === t.obj.group && m.mark === t.obj.mark).map(m => el('option', { value: idOf(m), textContent: m.title }))); s.value = it.type; box.append(row('Type', s));
   }
   if (one && TYPES[it.type] && !t.sign && !t.obj) {
