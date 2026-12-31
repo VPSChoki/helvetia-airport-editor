@@ -150,6 +150,10 @@ Object.assign(TYPES, {
 const idOf = m => m.mark ? m.name : 'obj:' + m.name;
 /* Buildings and objects, from assets/catalogue.json: type "obj:" + model name, box = [left, back, right, front, height] in metres at heading 0. */
 const PICS = window.HELPER ? 'assets/' : '/assets/', OBJECTS = 'Buildings and objects', WEAR = 'Dirt and wear', MODELS = [], topView = new Map();
+/* The Swiss gate in all its sizes: one model for each width in metres, the 6 m one is the first model without a number. */
+const GATES = [['For people', [1.2, 2]], ['For cars and trucks', [4, 6, 8, 10]], ['For planes', [15, 20, 25, 30]]], GATE = /^obj:swiss_airbase_gate(_w(\d+))?$/, isGate = i => GATE.test(i.type);
+const gateWide = type => { const m = GATE.exec(type); return m[1] ? m[2] / 10 : 6; }, gateType = w => 'obj:swiss_airbase_gate' + (+w === 6 ? '' : '_w' + Math.round(w * 10));
+const gateBox = (wide, f) => { const s = el('select', { onchange: e => f(gateType(e.target.value)) }, ...(wide ? [] : [el('option', { value: '', textContent: 'Different sizes', disabled: true })]), ...GATES.map(([n, W]) => el('optgroup', { label: n }, ...W.filter(w => TYPES[gateType(w)]).map(w => el('option', { value: w, textContent: w + ' m wide' }))))); s.value = wide || ''; return row('Gate size', s); };
 const ARMS = 'The yellow ticks show the outside: the barbed wire leans that way.', TALL = 'Real size: 2 m high, barbed wire up to 2.3 m, one post every 2.7 m.';
 function addModels(list) {
   for (const m of list) {
@@ -2523,14 +2527,14 @@ $('tabLines').onclick = () => showTab(false); $('tabObjects').onclick = () => sh
 /* The list of buildings, by kind, with a small picture and the size. */
 function buildModels() {
   const words = $('modelSearch').value.trim().toLowerCase().split(/\s+/), out = []; let g = null;
-  for (const m of MODELS.filter(m => !m.tile).sort((a, b) => (/^Swiss/.test(b.group) * 2 + !!b.mark) - (/^Swiss/.test(a.group) * 2 + !!a.mark))) {
+  for (const m of MODELS.filter(m => !m.tile && !m.part).sort((a, b) => (/^Swiss/.test(b.group) * 2 + !!b.mark) - (/^Swiss/.test(a.group) * 2 + !!a.mark))) {
     if (!words.every(w => (m.title + ' ' + m.name + ' ' + m.group).toLowerCase().includes(w))) continue;
     if (m.group !== g) {
       out.push(el('h2', { textContent: g = m.group }));
       if (g === 'Swiss buildings') { const all = btn('Put all on their real spots', allOnSpots, { title: 'All Swiss buildings of this airport that stand within 15 m of their real spot. One undo brings them all back.' }); all.style.cssText = 'display:block;width:calc(100% - 16px);margin:4px 8px 8px;text-align:center'; out.push(all);
         const see = el('input', { type: 'checkbox', checked: seeBuildings, onchange: e => { seeBuildings = e.target.checked; localStorage.seeBuildings = seeBuildings ? '1' : ''; draw(); } }), lab = el('label', { title: 'Shows the lines under the buildings, so you can see and click them' }, see, ' See through buildings'); lab.style.cssText = 'display:block;margin:4px 8px 8px;cursor:pointer'; out.push(lab); }
     }
-    const id = idOf(m), b = m.box, size = m.arms ? 'line, 2 m high' : m.mark === 'line' ? `line, ${m.wide} m wide` : [b[2] - b[0], b[3] - b[1], ...(m.mark ? [] : [b[4]])].map(v => +v.toFixed(v < 10 ? 1 : 0)).join(' x ') + ' m';
+    const id = idOf(m), b = m.box, size = id === gateType(6) && TYPES[gateType(15)] ? '1.2 to 30 m wide, for people, cars and planes' : m.arms ? 'line, 2 m high' : m.mark === 'line' ? `line, ${m.wide} m wide` : [b[2] - b[0], b[3] - b[1], ...(m.mark ? [] : [b[4]])].map(v => +v.toFixed(v < 10 ? 1 : 0)).join(' x ') + ' m';
     const r = el('button', { onclick: () => { S.button = id; S.objRot = null; setTool(id); }, title: m.arms ? TALL : m.name }, el('img', m.pic.includes('s') ? { src: PICS + encodeURIComponent(m.name) + '.side.png', alt: '', loading: 'lazy' } : { hidden: true }), el('span', {}, m.title, el('small', { textContent: size })));
     r.dataset.tool = id; r.setAttribute('aria-pressed', S.tool === id); out.push(r);
   }
@@ -2663,7 +2667,7 @@ function drawProps() {
     else if (t.pad) box.append(...padBox(S.tool, () => { canvas.focus(); refresh(); }), ...(t.text === undefined ? [] : countBox(t)), el('p', { textContent: 'Click on the map to place it. You can change the sizes afterwards too.' }));
     else if (t.board) box.append(...boardBox(t.board, v => { Object.assign(t.board, v); canvas.focus(); refresh(); }), row('Heading °', num(S.objRot, v => { S.objRot = (v % 360 + 360) % 360; canvas.focus(); draw(); }, { placeholder: 'auto' })), el('p', { textContent: 'Click on the map to place it. It stands upright beside the taxiway; the drawing shows its face lying on the ground, on the side from where you read it. Turn it with the green dot.' }));
     else if (t.lit || t.papi) box.append(...litBox(t));
-    else if (t.obj) box.append(...(S.button === 'lamp_one' ? [lampKind()] : []), el('p', { textContent: 'Click on the map to place it. Enter: place another one like it.' + (t.obj.front ? ' The green edge with the arrow is the ' + (t.obj.door === 'Door' ? 'door' : 'front') + ' side.' : '') + (t.obj.doors ? ' The white numbers are the door numbers; zoom in if you do not see them.' : '') }), row('Heading °', num(S.objRot, v => { S.objRot = (v % 360 + 360) % 360; canvas.focus(); draw(); }, { placeholder: 'auto' })), el('p', { textContent: 'Size: ' + [t.box[2] - t.box[0], t.box[3] - t.box[1], t.box[4]].map(v => v.toFixed(1)).join(' x ') + ' m (width, length, height).' }));
+    else if (t.obj) box.append(...(S.button === 'lamp_one' ? [lampKind()] : []), ...(GATE.test(S.tool) ? [gateBox(gateWide(S.tool), v => { S.tool = v; canvas.focus(); refresh(); })] : []), el('p', { textContent: 'Click on the map to place it. Enter: place another one like it.' + (t.obj.front ? ' The green edge with the arrow is the ' + (t.obj.door === 'Door' ? 'door' : 'front') + ' side.' : '') + (t.obj.doors ? ' The white numbers are the door numbers; zoom in if you do not see them.' : '') }), row('Heading °', num(S.objRot, v => { S.objRot = (v % 360 + 360) % 360; canvas.focus(); draw(); }, { placeholder: 'auto' })), el('p', { textContent: 'Size: ' + [t.box[2] - t.box[0], t.box[3] - t.box[1], t.box[4]].map(v => v.toFixed(1)).join(' x ') + ' m (width, length, height).' }));
     else if (t.click) return box.append(el('p', { textContent: t.hint }), el('p', { textContent: 'You can change all sizes after the click. The photo is right when it differs. Enter: place another one.' }), btn('Stop drawing', () => setTool(null)));
     else if (t.size) box.append(el('p', { textContent: 'Click on the map to place it.' }));
     else if (t.icao !== 'lamps') box.append(...[...(paintOf(S.tool) === null ? [] : ['Ctrl and click on a painted line: drawn by itself, in this type. Ctrl and drag a box: all lines of this colour.']), 'Click: straight line with a sharp corner.', 'Click and drag: curve.', 'After a curve, click its point again: straight from there.', 'Shift: steps of 45°.', 'Crooked box: click it, then "Make rectangular".', 'Square: draw one side, press Enter and Esc, then "Box to the left" or "right".', 'Click the first point: close the shape.', 'Enter: finish and draw the next one. Esc: stop drawing.', 'Double-click or right mouse button: finish and change this line.'].map(t => el('p', { textContent: t })));
@@ -2701,6 +2705,7 @@ function drawProps() {
   if (overlaps().some(i => c.includes(i))) box.append(el('p', { textContent: 'This parking spot lies on another one (orange boxes). The TDK reports a collision. Choose a smaller size or move it away.' }));
   if (c.some(i => i.at) && c.every(i => /^(stand|taxiway)_/.test(i.type) && !/_na$/.test(i.type))) box.append(spotSize((c.find(i => i.at) || {}).type, v => change(c, i => ({ type: i.at ? v : routeOf(v) }))));
   if (c.length && c.every(i => i.at && /^stand_/.test(i.type))) box.append(el('p', { textContent: NOSE }), btn(c.length > 1 ? 'Turn all noses around' : 'Turn the nose around', () => change(c, i => ({ rot: (i.rot + 180) % 360 })), { title: 'The spot stays where it is; only the plane turns by 180°.' }));
+  if (c.every(isGate)) box.append(gateBox(c.every(i => i.type === it.type) && gateWide(it.type), v => change(c, () => ({ type: v }))), el('p', { textContent: 'The middle of the gate stays where it is. Take one that is wider than the road or the plane.' }));
   if (padChosen(c)) Object.assign(TYPES[S.pad.tool], { text: S.pad.text, text2: S.pad.text2 });
   if (padChosen(c)) return box.append(...padBox(S.pad.tool, remakePad), row('Turn by °', num(0, v => v && transform(c, v, 1))), el('p', { textContent: 'Drag it onto the photo, turn it with the green dot, and change the numbers until it fits. Enter: place another one.' }), btn('Delete', removeSelected, { className: 'danger' }));
   const runway = numberOf(c); if (runway) box.append(row('Runway number', el('input', { type: 'text', value: runway.text, size: 5, maxLength: 3, onchange: e => {
