@@ -77,7 +77,7 @@ Object.assign(TYPES, {
   nowalk: { n: 'No pedestrians', g: 'Signs', c: '#a8323f', size: 1, tool: true, nowalk: { size: 100 } },
   dot: { n: 'Round dot with white edge', g: 'Signs', c: PAINTS.blue, size: 1.15, tool: true, dot: { colour: 'blue', edge: true, auto: true, zk: '' } },
   ...Object.fromEntries(Object.entries(PAINTS).map(([k, c]) => [k, { n: `${k[0].toUpperCase() + k.slice(1)} box, black text`, g: 'Signs', c, size: 1.6, write: k, text: 'MAX SPAN', hint: 'One line of text, and more in the second line.' }])),
-  mixed: { n: 'Direction sign, several boxes', g: 'Signs', c: YELLOW, size: 3, write: 'mixed', text: '<C [B] C>', hint: 'Yellow boxes. Write [B] for a black box, [ B ] for a wider one, {10} for a red one, and A | B for a thin line between two boxes.' },
+  mixed: { n: 'Taxiway sign with arrows, yellow and black boxes', g: 'Signs', c: YELLOW, size: 3, write: 'mixed', text: '<C [B] C>', hint: 'Yellow boxes, black letters. < or <- is an arrow to the left, > or -> to the right. Write [B] for a black box, [ B ] for a wider one, {10} for a red one, and A | B for a thin line between two boxes.' },
   helipad: { n: 'Helipad, circle with H', g: 'Signs', c: YELLOW, size: 9.6, pad: 'circle', text: '', dashed: false, joined: true, dashes: { n: ['Number of dashes', 15], l: ['Dash length, m', 1.3] }, fields: { circle: ['Circle, m', 9.6], line: ['Circle line, m', .3], h: ['H height, m', 4.5], w: ['H width, m', 2.7], bar: ['H line, m', .6] } },
   ringtext: { n: 'Circle with text, HOT REF', g: 'Signs', c: YELLOW, size: 11, pad: 'ring', icon: 3.6, text: 'HOT', text2: 'REF', fields: { circle: ['Circle, m', 11.2], line: ['Circle line, m', .6], size: ['Letter height, m', 2.2] } },
   gear: { n: 'Arresting cable circle', g: 'Signs', c: YELLOW, size: 32, pad: 'ring', icon: 1.15, fields: { circle: ['Circle, m', 32.4], line: ['Circle line, m', 1.1], across: ['Line across, m', 40] } },
@@ -1120,11 +1120,13 @@ function drawSign(c, t, k) {
 /* Distance between two lines of text at 100 %, in metres. */
 const pitch = kind => (LETTERS[kind] || LETTERS.yellow).line;
 /* A row of boxes in several colours. <C [B] C> : yellow outside, black in [ ], red in { }. */
+const arrowsIn = s => s.replace(/<-+|←/g, '<').replace(/-+>|→/g, '>');      // <- and -> are arrows too
 function mixedItems(text, p, rot, zk) {
+  text = arrowsIn(text);
   const z = SIZES[zk][1], a = rot * Math.PI / 180, up = p[2] || height(p), all = [], cuts = [];
   for (const m of text.matchAll(/\[([^\]]*)\]?|\{([^}]*)\}?|([^\[{]+)/g)) {
     const kind = m[1] !== undefined ? 'black' : m[2] !== undefined ? 'red' : 'yellow', raw = m[1] ?? m[2] ?? m[3], words = raw.trim(), room = kind === 'black' && raw === words && m.index > 0 && m.index + m[0].length < text.length ? '' : ' '; if (!words) continue;      // a black box between two others is only as wide as its letter
-    words.split(/\s*[|]\s*/).forEach((w, n) => { if (n) cuts.push(all.length); for (const ch of room + w.replace(/[<>^()]/g, x => ({ '<': '←', '>': '→', '^': '↑', '(': '↖', ')': '↗' })[x]) + room) { const id = `marking_${kind}_${CHARS[ch] || ch.toLowerCase()}`; if (TYPES[id]) all.push(id); } });
+    words.split(/\s*[|]\s*/).forEach((w, n) => { if (n) cuts.push(all.length); for (const ch of w === '' ? ' ' : room + w.replace(/[<>^()]/g, x => ({ '<': '←', '>': '→', '^': '↑', '(': '↖', ')': '↗' })[x]) + room) { const id = `marking_${kind}_${CHARS[ch] || ch.toLowerCase()}`; if (TYPES[id]) all.push(id); } });
   }
   const spot = (i, y) => { const r = (i - (all.length - 1) / 2) * LETTERS.yellow.step * z; return [p[0] + r * Math.cos(a) + y * Math.sin(a), p[1] - r * Math.sin(a) + y * Math.cos(a), up]; }, base = { layer: 'markings', src: null, dirty: true };
   return [...all.map((id, i) => ({ ...base, id: newId(), type: id + (zk && '_' + zk), rot, at: spot(i, 0) })), ...(READY.newer ? cuts : []).map(i => ({ ...base, id: newId(), type: 'marking_line_black_10_top', smooth: false, pts: [-.8 * z, .8 * z].map(y => [...spot(i - .5, y), 1, 0]) }))];
@@ -1142,7 +1144,7 @@ function edgeOf(letters) {
 function signItems(kind, p, rot, words = TYPES[kind].text + (TYPES[kind].text2 ? '\n' + TYPES[kind].text2 : ''), zk = S.signSize[kind], wide = S.wide[kind], roof = TYPES[kind].roof, edge = false) {
   if (edge && kind === 'red') { const n = signItems(kind, p, rot, words, zk, wide, roof); return [...n, ...redEdge(n)]; }
   if (kind === 'mixed') return mixedItems(TYPES.mixed.text, p, rot, zk);
-  if (TYPES[kind].roof) kind = TYPES[kind].write;
+  if (TYPES[kind].roof) kind = TYPES[kind].write; words = arrowsIn(words);
   const ring = kind === 'stand'; if (kind === 'paint' || ring) kind = wide ? 'wide' : 'stand';
   if (roof) words = words.split('\n')[0].trim().slice(0, 9);
   const pad = roof && (kind === 'yellow' || kind === 'red' || kind in PAINTS) && words.length < 3 ? ' ' : '';                     // short stand numbers have room on both sides
@@ -2663,7 +2665,7 @@ function drawProps() {
       ...[['main', 'Through routes'], ['end', 'To parking']].map(([k, n]) => { const s = routeSize(t.net[k], v => { t.net[k] = v; canvas.focus(); }); s.firstChild.textContent = n; return s; }), el('p', { textContent: 'A wide aircraft needs a wide route all the way from the runway. Then put a parking spot on each red ring.' }));
     else if (t.miss) box.append(...missedBox());
     else if (t.auto) box.append(el('p', { textContent: 'Click on a painted line in the photo: it is drawn to its end.' }), el('p', { textContent: 'Or drag a box: all lines inside are drawn.' }), ...autoBox(t), el('p', { textContent: 'Roofs, fences and letters can look like paint. Draw the box close around the lines, and check them.' }));
-    else if (t.write) box.append(row('Text', el('input', { type: 'text', value: t.text, size: 14, maxLength: 24, oninput: e => { t.text = e.target.value; draw(); } })), t.write === 'mixed' ? '' : row('Second line', el('input', { type: 'text', value: t.text2 || '', size: 14, maxLength: 24, oninput: e => { t.text2 = e.target.value; draw(); } })), el('p', { textContent: t.hint + ' Letters, digits, dot, dash and slash work.' + (/yellow|black|mixed|blue|green|orange/.test(t.write) ? ' Arrows: type < > ^ or ( and ) for slanted ones.' : '') }), el('p', { textContent: 'Click on the map to place it. It follows the nearest yellow line; use "Turn by" to turn it.' }));
+    else if (t.write) box.append(row('Text', el('input', { type: 'text', value: t.text, size: 14, maxLength: 24, oninput: e => { t.text = e.target.value; draw(); } })), t.write === 'mixed' ? row('Ready ones', el('select', { onchange: e => { t.text = e.target.value; canvas.focus(); refresh(); } }, el('option', { value: '', textContent: 'Choose…' }), ...[['<B>', 'Letter, arrow on both sides'], ['<B', 'Letter, arrow left'], ['B>', 'Letter, arrow right'], ['| B>', 'Bar, letter, arrow right'], ['<B |', 'Arrow left, letter, bar'], ['<A | H2B1>', 'Two directions with a bar'], ['[C1] <C> [C1]', 'Black, yellow, black'], ['<C [B] C>', 'Yellow, black, yellow']].map(([v, n]) => el('option', { value: v, textContent: n + ':  ' + v })))) : row('Second line', el('input', { type: 'text', value: t.text2 || '', size: 14, maxLength: 24, oninput: e => { t.text2 = e.target.value; draw(); } })), el('p', { textContent: t.hint + ' Letters, digits, dot, dash and slash work.' + (/yellow|black|mixed|blue|green|orange/.test(t.write) ? ' Arrows: type < > ^ or ( and ) for slanted ones.' : '') }), el('p', { textContent: 'Click on the map to place it. It follows the nearest yellow line; use "Turn by" to turn it.' }));
     else if (t.pad) box.append(...padBox(S.tool, () => { canvas.focus(); refresh(); }), ...(t.text === undefined ? [] : countBox(t)), el('p', { textContent: 'Click on the map to place it. You can change the sizes afterwards too.' }));
     else if (t.board) box.append(...boardBox(t.board, v => { Object.assign(t.board, v); canvas.focus(); refresh(); }), row('Heading °', num(S.objRot, v => { S.objRot = (v % 360 + 360) % 360; canvas.focus(); draw(); }, { placeholder: 'auto' })), el('p', { textContent: 'Click on the map to place it. It stands upright beside the taxiway; the drawing shows its face lying on the ground, on the side from where you read it. Turn it with the green dot.' }));
     else if (t.lit || t.papi) box.append(...litBox(t));
