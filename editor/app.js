@@ -198,9 +198,10 @@ function papiItems(p) {
   return TYPES[type] ? [newObject(type, (Math.atan2(-d[0], -d[1]) * 180 / Math.PI + 360) % 360, p)] : [];
 }
 const litRot = p => S.objRot !== null ? S.objRot : (lineRot(p) + 180) % 360;
-const setOf = p => S.tool === 'papi' ? papiItems(p) : litItems(p, litRot(p));
+const setOf = p => S.tool === 'lamp_pair' ? pairItems(p, S.objRot !== null ? S.objRot : numberRot(p)) : S.tool === 'papi' ? papiItems(p) : litItems(p, litRot(p));
 function litBox(t) {
   const h = p => el('p', { textContent: p });
+  if (S.tool === 'lamp_pair') return [h('Click on the map to place it: two flush lamps side by side. Green shines along the heading, red to the other side. For a whole row take "Lights in a row, your own distance".'), row('Heading °', num(S.objRot, v => { S.objRot = (v % 360 + 360) % 360; canvas.focus(); draw(); }, { placeholder: 'auto' }))];
   if (t.papi) return [h('Click beside the runway, near the end where aircraft land, about 300 m in from that end. The lamps turn to the landing aircraft by themselves.'), h('It needs the runway for AI planes (dashed orange line). The lamps show a 3 degree approach.')];
   const note = h(''), say = () => { const m = litMissing(); note.textContent = m ? 'Not made in this colour: ' + m : ''; draw(); }, z = el('select', { onchange: e => { t.lit.look = e.target.value; say(); canvas.focus(); } }, ...Object.entries(LOOKS).map(([v, n]) => el('option', { value: v, textContent: n }))); z.value = t.lit.look;
   setTimeout(say);
@@ -297,9 +298,15 @@ for (const [id, n, c] of [['taxi_spot_green', 'Taxi centre lights, green', '#27d
   ['emb_spot_white_yellow_30m', 'Runway lights, white and yellow, 30 m', '#ffe27a'], ['emb_spot_white_yellow_60m', 'Runway lights, white and yellow, 60 m', '#ffe27a'], ['emb_spot_white_red_30m', 'Runway lights, white and red, 30 m', '#ff9b94'], ['emb_spot_white_red_60m', 'Runway lights, white and red, 60 m', '#ff9b94'], ['emb_spot_red_yellow_30m', 'Runway lights, red and yellow, 30 m', '#ff9d3c'], ['emb_spot_red_yellow_60m', 'Runway lights, red and yellow, 60 m', '#ff9d3c']]) TYPES[id] = { n, g: 'Lights', c, ...(/_[0-9]+m$/.test(id) ? { gap: +/([0-9]+)m$/.exec(id)[1] } : {}) };
 /* Runway lamps as single objects, for distances ED's light lines do not have (they have 30 and 60 m only). */
 const LAMPS = [['white_white', 'White both ways'], ['white_yellow', 'White and yellow'], ['white_red', 'White and red'], ['red_yellow', 'Red and yellow']];
+const LAMP_ROWS = [...LAMPS, ['taxi_omni_blue', 'Blue, taxiway edge'], ['taxi_spot_green', 'Green, taxiway centre, flush'], ['afb_spot_green', 'Green, threshold'], ['afb_spot_red', 'Red, runway end'], ['afb_spot_red_green', 'Green and red, threshold and end'], ['pair', 'Green and red, flush, two lamps'], ['app_spot_white', 'White, approach'], ['emb_app_spot_white', 'White, approach, flush'], ['app_spot_red', 'Red, approach'], ['emb_app_spot_red', 'Red, approach, flush'], ['emb_app_spot_green', 'Green, approach, flush']];
+/* Which lamp stands in the row and how it is turned from the drawing direction: threshold and end lamps shine to the left of the line, approach lamps along it, as ED's light lines do. */
+const lampOf = k => k === 'pair' ? 'obj:emb_app_spot_green' : LAMPS.some(l => l[0] === k) ? 'obj:emb_spot_' + k : 'obj:' + k, lampTurn = k => k === 'pair' || /^afb_/.test(k) ? -90 : /^(app|emb_app|taxi)_/.test(k) ? 0 : 180;
+/* There is no flush lamp with green and red in ED's set: a green one and a red one, 0.7 m apart, that shine in opposite directions. */
+const PAIR = .35, pairItems = (p, rot) => { const a = rot * Math.PI / 180, d = [Math.cos(a) * PAIR, -Math.sin(a) * PAIR]; return [newObject('obj:emb_app_spot_green', rot, [p[0] - d[0], p[1] - d[1]]), newObject('obj:emb_app_spot_red', (rot + 180) % 360, [p[0] + d[0], p[1] + d[1]])]; };
+TYPES.lamp_pair = { n: 'Flush lamps, green one side, red the other', g: 'Lights', c: '#27d17c', papi: true };
 TYPES.lamp_one = { n: 'Single runway light', g: 'Lights', c: '#fff' };
-TYPES.lamp_row = { n: 'Runway lights, 100 m or your own distance', g: 'Lights', c: '#fff', w: .3, tool: true, cut: [1, 1], icao: 'lamps', hint: 'Draw along the runway edge from the first lamp to the last one, then Enter. The first lamp stands at the start, the others follow in the distance you choose.',
-  q: { every: ['Distance between the lamps, m', 100], kind: ['Colours', 'white_white', LAMPS], turn: ['Colours the other way round', false] } };
+TYPES.lamp_row = { n: 'Lights in a row, your own distance', g: 'Lights', c: '#fff', w: .3, tool: true, cut: [1, 1], icao: 'lamps', hint: 'Choose the lamp and the distance. Draw from the first lamp to the last one, then Enter. The first lamp stands at the start, the others follow. The arrows show where they shine.',
+  q: { every: ['Distance between the lamps, m', 100], kind: ['Lamp', 'white_white', LAMP_ROWS], turn: ['Shine the other way round', false] } };
 const RUNWAYS = ['20', '25', '30', '45', '50', '60', '65'].map(w => 'runway_' + w + 'm');
 for (const r of RUNWAYS) TYPES[r] = { n: 'Runway for AI planes, ' + metres(r.slice(7)), g: TAXI, c: '#ff9d3c', w: .3, sub: true };
 for (const s of SPOTS) TYPES['stand_' + s] = { n: 'Parking spot ' + metres(s), g: TAXI, c: BLUE, size: 6, arrow: true, sub: true };
@@ -949,7 +956,7 @@ function drawLine(c, t, P, k) {
   c.lineCap = 'butt'; c.lineJoin = 'round';
   if (t.icao) {
     const q = t.q; if (t.icao === 'ladder') { const s = q.w[1] / 2 - .15; for (const o of [-s, s]) stroke(c, parallel(P, o * k), Math.max(1, .3 * k), t.c); stroke(c, P, (q.w[1] - .6) * k, t.c, [.3, .3, .3, q.pair[1]].map(v => v * k)); }
-    else if (t.icao === 'lamps') { const B = beamsOf('obj:emb_spot_' + q.kind[1]), g = q.turn[1] ? 0 : Math.PI; stroke(c, P, 1, '#fff8'); along(P, Math.max(q.every[1] * k, 4), (p, a) => { if (k > .6 && beamsOn()) drawBeams(c, B, p, a + g, beamLength(k)); drawLamp(c, B, p, a + g, Math.max(1.8, Math.min(5, .35 * k)), B[0][1]); }); }
+    else if (t.icao === 'lamps') { const B = q.kind[1] === 'pair' ? [[0, GLOW.green], [Math.PI, GLOW.red]] : beamsOf(lampOf(q.kind[1])), g = (lampTurn(q.kind[1]) + (q.turn[1] ? 180 : 0)) * Math.PI / 180; stroke(c, P, 1, '#fff8'); along(P, Math.max(q.every[1] * k, 4), (p, a) => { if (k > .6 && beamsOn()) drawBeams(c, B, p, a + g, beamLength(k)); drawLamp(c, B, p, a + g, Math.max(1.8, Math.min(5, .35 * k)), B[0][1]); }); }
     else if (t.icao === 'dash') stroke(c, P, Math.max(1.2, q.w[1] * k), t.c, [q.dash[1] * k, q.gap[1] * k]);
   } else if (t.hold) {
     for (const [o, d] of holdRows(t)) stroke(c, o ? parallel(P, -o * k) : P, d === 'rungs' ? .52 * k : Math.max(1, TYPES[t.line].w * k), t.c, d === 'rungs' ? [.3 * k, .35 * k, .3 * k, 1.95 * k] : d ? t.cut.map(v => v * k) : undefined);
@@ -1120,16 +1127,18 @@ function drawSign(c, t, k) {
 /* Distance between two lines of text at 100 %, in metres. */
 const pitch = kind => (LETTERS[kind] || LETTERS.yellow).line;
 /* A row of boxes in several colours. <C [B] C> : yellow outside, black in [ ], red in { }. */
+/* Arrows that point down are the ones that point up, turned round: no new paint is needed. */
+const DOWN = { '↙': '↗', '↘': '↖', '↓': '↑' }, UP = Object.fromEntries(Object.entries(DOWN).map(([d, u]) => [u, d])), turnOf = ch => DOWN[ch] ? 180 : 0, markName = (kind, ch) => `marking_${kind}_${CHARS[DOWN[ch] || ch] || ch.toLowerCase()}`;
 const arrowsIn = s => s.replace(/<-+|←/g, '<').replace(/-+>|→/g, '>');      // <- and -> are arrows too
 function mixedItems(text, p, rot, zk) {
   text = arrowsIn(text);
   const z = SIZES[zk][1], a = rot * Math.PI / 180, up = p[2] || height(p), all = [], cuts = [];
   for (const m of text.matchAll(/\[([^\]]*)\]?|\{([^}]*)\}?|([^\[{]+)/g)) {
     const kind = m[1] !== undefined ? 'black' : m[2] !== undefined ? 'red' : 'yellow', raw = m[1] ?? m[2] ?? m[3], words = raw.trim(), room = kind === 'black' && raw === words && m.index > 0 && m.index + m[0].length < text.length ? '' : ' '; if (!words) continue;      // a black box between two others is only as wide as its letter
-    words.split(/\s*[|]\s*/).forEach((w, n) => { if (n) cuts.push(all.length); for (const ch of w === '' ? ' ' : room + w.replace(/[<>^()]/g, x => ({ '<': '←', '>': '→', '^': '↑', '(': '↖', ')': '↗' })[x]) + room) { const id = `marking_${kind}_${CHARS[ch] || ch.toLowerCase()}`; if (TYPES[id]) all.push(id); } });
+    words.split(/\s*[|]\s*/).forEach((w, n) => { if (n) cuts.push(all.length); for (const ch of w === '' ? ' ' : room + w.replace(/[<>^()]/g, x => ({ '<': '←', '>': '→', '^': '↑', '(': '↖', ')': '↗' })[x]) + room) { const id = markName(kind, ch); if (TYPES[id]) all.push([id, turnOf(ch)]); } });
   }
   const spot = (i, y) => { const r = (i - (all.length - 1) / 2) * LETTERS.yellow.step * z; return [p[0] + r * Math.cos(a) + y * Math.sin(a), p[1] - r * Math.sin(a) + y * Math.cos(a), up]; }, base = { layer: 'markings', src: null, dirty: true };
-  return [...all.map((id, i) => ({ ...base, id: newId(), type: id + (zk && '_' + zk), rot, at: spot(i, 0) })), ...(READY.newer ? cuts : []).map(i => ({ ...base, id: newId(), type: 'marking_line_black_10_top', smooth: false, pts: [-.8 * z, .8 * z].map(y => [...spot(i - .5, y), 1, 0]) }))];
+  return [...all.map(([id, turn], i) => ({ ...base, id: newId(), type: id + (zk && '_' + zk), rot: (rot + turn) % 360, at: spot(i, 0) })), ...(READY.newer ? cuts : []).map(i => ({ ...base, id: newId(), type: 'marking_line_black_10_top', smooth: false, pts: [-.8 * z, .8 * z].map(y => [...spot(i - .5, y), 1, 0]) }))];
 }
 /* The red edge around white letters in red boxes: at least 0.5 m on every side of the text, as lines below the letters. */
 function redEdge(letters) {
@@ -1148,11 +1157,11 @@ function signItems(kind, p, rot, words = TYPES[kind].text + (TYPES[kind].text2 ?
   const ring = kind === 'stand'; if (kind === 'paint' || ring) kind = wide ? 'wide' : 'stand';
   if (roof) words = words.split('\n')[0].trim().slice(0, 9);
   const pad = roof && (kind === 'yellow' || kind === 'red' || kind in PAINTS) && words.length < 3 ? ' ' : '';                     // short stand numbers have room on both sides
-  const lines = words.replace(/[<>^()]/g, x => ({ '<': '←', '>': '→', '^': '↑', '(': '↖', ')': '↗' })[x]).replace(/[a-ln-z]|(?<!\d)m/g, x => x.toUpperCase()).split('\n').map(l => [...pad + (isOpen(kind) || roof ? l.trim() : l) + pad].filter(ch => ch === ' ' || TYPES[`marking_${kind}_${CHARS[ch] || ch.toLowerCase()}`])).filter(l => l.length), step = LETTERS[kind].step * SIZES[zk][1], a = rot * Math.PI / 180, up = p[2] || height(p);
-  const put = (type, right, top = 0) => ({ id: newId(), layer: 'markings', src: null, dirty: true, type: 'marking_' + type + (zk && '_' + zk), rot, at: [p[0] + right * Math.cos(a) + top * Math.sin(a), p[1] - right * Math.sin(a) + top * Math.cos(a), up] });
+  const lines = words.replace(/[<>^()]/g, x => ({ '<': '←', '>': '→', '^': '↑', '(': '↖', ')': '↗' })[x]).replace(/[a-ln-z]|(?<!\d)m/g, x => x.toUpperCase()).split('\n').map(l => [...pad + (isOpen(kind) || roof ? l.trim() : l) + pad].filter(ch => ch === ' ' || TYPES[markName(kind, ch)])).filter(l => l.length), step = LETTERS[kind].step * SIZES[zk][1], a = rot * Math.PI / 180, up = p[2] || height(p);
+  const put = (type, right, top = 0, turn = 0) => ({ id: newId(), layer: 'markings', src: null, dirty: true, type: 'marking_' + type + (zk && '_' + zk), rot: turn ? (rot + turn) % 360 : rot, at: [p[0] + right * Math.cos(a) + top * Math.sin(a), p[1] - right * Math.sin(a) + top * Math.cos(a), up] });
   return [...(ring ? [put('stand_circle', 0)] : []), ...lines.flatMap((l, n) => {
     const top = ((lines.length - 1) / 2 - n) * pitch(kind) * SIZES[zk][1];
-    return l.map((ch, i) => put(`${kind}_${CHARS[ch] || ch.toLowerCase()}`, (i - (l.length - 1) / 2) * step, top)).filter(i => TYPES[i.type]);
+    return l.map((ch, i) => put(markName(kind, ch).slice(8), (i - (l.length - 1) / 2) * step, top, turnOf(ch))).filter(i => TYPES[i.type]);
   }), ...(roof && lines.length ? [put(`roof_${kind}_${Math.min(9, lines[0].length)}`, 0, 1.05 * SIZES[zk][1])] : [])];
 }
 /* A helipad or a framed number: made of our own lines, so every size is possible. S.pad remembers the pieces placed last. */
@@ -1259,12 +1268,13 @@ function wordOf(it) {
 /* The sign that the selection belongs to: its letters, text and centre. */
 function signOf(c) {
   const all = c.length && typeOf(c[0]).sign && typeOf(c[0]).sign !== 'entry' ? wordOf(c[0]) : []; if (!all.length || !c.every(i => all.includes(i)) || !all.every(editable)) return null;
-  const a = c[0].rot * Math.PI / 180, over = i => i.at[0] * Math.sin(a) + i.at[1] * Math.cos(a), right = i => i.at[0] * Math.cos(a) - i.at[1] * Math.sin(a), ring = all.find(i => typeOf(i).sign === 'ring'), chars = all.filter(i => typeOf(i).char).sort((p, q) => right(p) - right(q)), roof = all.find(i => typeOf(i).sign === 'roof'); if (!ring && !chars.length) return null;
+  const main = UP[typeOf(c[0]).char] && all.find(i => typeOf(i).char && !UP[typeOf(i).char]) || c[0], down = i => Math.cos((i.rot - main.rot) * Math.PI / 180) < 0;      // an arrow may be turned round, the letters give the direction
+  const a = main.rot * Math.PI / 180, over = i => i.at[0] * Math.sin(a) + i.at[1] * Math.cos(a), right = i => i.at[0] * Math.cos(a) - i.at[1] * Math.sin(a), ring = all.find(i => typeOf(i).sign === 'ring'), chars = all.filter(i => typeOf(i).char).sort((p, q) => right(p) - right(q)), roof = all.find(i => typeOf(i).sign === 'roof'); if (!ring && !chars.length) return null;
   const look = chars.length ? typeOf(chars[0]).sign : 'stand', wide = look === 'wide', kind = ring || wide ? 'stand' : look, rows = [], z = typeOf(c[0]).z;
   for (const i of [...chars].sort((p, q) => over(q) - over(p))) { const r = rows.find(r => Math.abs(over(r[0]) - over(i)) < .7 * z); r ? r.push(i) : rows.push([i]); }
-  const text = rows.map(r => r.sort((p, q) => right(p) - right(q)).map((i, n) => (n && isOpen(look) && right(i) - right(r[n - 1]) > 1.5 * LETTERS[look].step * z ? ' ' : '') + typeOf(i).char).join('')).map(l => roof ? l.trim() : l).join('\n');
+  const text = rows.map(r => r.sort((p, q) => right(p) - right(q)).map((i, n) => (n && isOpen(look) && right(i) - right(r[n - 1]) > 1.5 * LETTERS[look].step * z ? ' ' : '') + (down(i) && UP[typeOf(i).char] || typeOf(i).char)).join('')).map(l => roof ? l.trim() : l).join('\n');
   const R = chars.map(right), O = chars.map(over), r = chars.length && (Math.min(...R) + Math.max(...R)) / 2, o = chars.length && (Math.min(...O) + Math.max(...O)) / 2;
-  return { all, edge: all.some(i => i.pts), kind, look, wide, ring, roof: !!roof, zk: typeOf(c[0]).zk, rot: c[0].rot, text, rows: rows.length, at: ring ? ring.at : [r * Math.cos(a) + o * Math.sin(a), -r * Math.sin(a) + o * Math.cos(a), chars[0].at[2]] };
+  return { all, edge: all.some(i => i.pts), kind, look, wide, ring, roof: !!roof, zk: typeOf(c[0]).zk, rot: main.rot, text, rows: rows.length, at: ring ? ring.at : [r * Math.cos(a) + o * Math.sin(a), -r * Math.sin(a) + o * Math.cos(a), chars[0].at[2]] };
 }
 /* Words in a circle, such as HOT REF, are painted in wide letters, numbers in tall ones. */
 function rewrite(sign, text, zk = sign.zk, wide = sign.wide || !!sign.ring && /[a-z]{3}/i.test(text) && !/[a-z]{3}/i.test(sign.text)) {
@@ -2161,7 +2171,7 @@ function icaoItems(it, t) {
   }
   const P = path(it), L = lengthOf(P);
   if (t.icao === 'lamps') {      // as with the light lines: the first colour is seen when looking along the line, so its beam points back
-    const out = []; along(P, v('every'), (p, a) => out.push(newObject('obj:emb_spot_' + v('kind'), ((90 - a * 180 / Math.PI + (v('turn') ? 0 : 180)) % 360 + 360) % 360, p))); return out;
+    const out = []; along(P, v('every'), (p, a) => { const r = ((90 - a * 180 / Math.PI + lampTurn(v('kind')) + (v('turn') ? 180 : 0)) % 360 + 360) % 360; out.push(...(v('kind') === 'pair' ? pairItems(p, r) : [newObject(lampOf(v('kind')), r, p)])); }); return out;
   }
   if (t.icao === 'ladder') {
     const o = v('w') / 2 - .15, n = Math.max(1, Math.round(L / (.9 + v('pair')))), out = [-o, o].map(d => inkLine('marking_line_yellow_30', parallel(P, d)));
@@ -2185,7 +2195,7 @@ function icaoBox(t, f) {
     if (typeof v === 'boolean') return row(n, el('input', { type: 'checkbox', checked: v, onchange: e => set(k, e.target.checked) }));
     if (k === 'kind') { const s = el('select', { onchange: e => set(k, e.target.value) }, ...list.map(([w, n]) => el('option', { value: w, textContent: n }))); s.value = v; return row(n, s); }
     if (list) { const s = el('select', { onchange: e => set(k, +e.target.value) }, ...list.map(w => el('option', { value: w, textContent: w.toFixed(2) + ' m' }))); s.value = v; return row(n, s); }
-    const low = /^(side|start|edge|clear)$/.test(k) ? 0 : k === 'count' ? 2 : k === 'every' ? 5 : .1; return row(n, num(v, x => k === 'side' || k === 'along' || x >= low && x <= (k === 'dist' ? 6000 : k === 'count' ? 40 : 600) && !(k === 'dash' && x + q.gap[1] < .5) ? set(k, k === 'count' ? 2 * Math.round(x / 2) : x) : refresh()));
+    const low = /^(side|start|edge|clear)$/.test(k) ? 0 : k === 'count' ? 2 : k === 'every' ? 1 : .1; return row(n, num(v, x => k === 'side' || k === 'along' || x >= low && x <= (k === 'dist' ? 6000 : k === 'count' ? 40 : 600) && !(k === 'dash' && x + q.gap[1] < .5) ? set(k, k === 'count' ? 2 * Math.round(x / 2) : x) : refresh()));
   });
   if (it && t.click && t.icao !== 'enh' && it.from !== 'edges') out.unshift(el('p', { textContent: it.from === 'ground' ? `Runway width from the ground of the map: ${it.wide} m.` : 'No runway edge is drawn yet, so the runway width is a guess. Please check it.' }));
   if (it && t.icao === 'enh') out.push(btn('Other direction', () => { S.cut.it.way = 1 - S.cut.it.way; f(); }, { title: 'The dashes go to the other side of the hold line.' }));
@@ -2556,7 +2566,7 @@ const toolSearch = el('input', { type: 'search', id: 'toolSearch', placeholder: 
   nothing.hidden = n > 0;
 } }), nothing = el('p', { textContent: 'Nothing found.', hidden: true });
 toolSearch.setAttribute('aria-label', 'Search lines, signs and lights'); toolSearch.style.cssText = 'width:calc(100% - 16px);margin:8px 8px 0'; nothing.style.margin = '8px';
-const FIRST = ['board', 'afb_spot_red_green', 'lamp_one', 'lamp_row'], first = id => FIRST.includes(id) ? FIRST.indexOf(id) : 9;      // first in the list of lights: people look for them
+const FIRST = ['board', 'afb_spot_red_green', 'lamp_pair', 'lamp_row', 'lamp_one'], first = id => FIRST.includes(id) ? FIRST.indexOf(id) : 9;      // first in the list of lights: people look for them
 function buildPalette() {
   $('palette').append(toolSearch, nothing);
   for (const g of [...GROUPS, TAXI]) {
@@ -2577,6 +2587,7 @@ function buildPalette() {
       else if (t.board) { x.fillStyle = '#b3202c'; x.fillRect(8, 10, 50, 20); x.fillStyle = '#111'; x.fillRect(58, 10, 26, 20); x.strokeStyle = '#ffd21f'; x.lineWidth = 1.5; x.strokeRect(59, 11, 24, 18); x.fillStyle = '#ccc'; x.fillRect(16, 30, 3, 6); x.fillRect(72, 30, 3, 6); x.font = 'bold 14px Arial, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#fff'; x.fillText('10-28', 33, 21); x.fillStyle = '#ffd21f'; x.fillText('A1', 71, 21); }
       else if (t.sign) drawSymbol(x, t, [46, 22], 0, 9);
       else if (t.text || t.size) drawSymbol(x, { ...t, size: 9 }, [46, 22], 0, 3.4);
+      else if (id === 'lamp_pair') { drawBeams(x, [[0, GLOW.green]], [50, 13], 0, 32); drawLamp(x, [], [50, 13], 0, 6, GLOW.green); drawBeams(x, [[Math.PI, GLOW.red]], [42, 31], 0, 32); drawLamp(x, [], [42, 31], 0, 6, GLOW.red); }
       else if (id === 'lamp_one' || t.icao === 'lamps') { x.lineWidth = 1; for (const v of id === 'lamp_one' ? [46] : [12, 80]) { drawBeams(x, TYPES.emb_spot_white_white_30m.beams, [v, 22], 0, id === 'lamp_one' ? 30 : 0); drawLamp(x, [], [v, 22], 0, 6, '#fff'); } if (t.icao) stroke(x, [[22, 22], [70, 22]], 1.5, '#fff', [5, 4]); }
       else if (t.icao) { const bar = (a, b, w, h) => { x.fillStyle = t.c; x.fillRect(a, b, w, h); };
         if (t.icao === 'thr') for (const v of [0, 1, 2, 3]) { bar(26, 5 + v * 4.4, 40, 2.4); bar(26, 24 + v * 4.4, 40, 2.4); }
@@ -2587,7 +2598,7 @@ function buildPalette() {
       else if (t.hold) drawLine(x, t, [[0, 22], [100, 22]], t.hold.ils ? 22 : 32 / t.w);
       else if (t.comb) drawLine(x, t, t.comb.side ? [[4, 14], [92, 14]] : [[8, 22], [92, 22]], t.comb.side ? 5 : 8);
       else drawLine(x, { ...t, cut: t.cut && (t.zip ? [1, .2] : [.9, .6]), gap: t.gap && Math.max(2, t.gap / 10) }, [[0, 22], [92, 22]], t.g === 'Lights' ? 11 : t.w > 2 ? (t.w > 4 ? 5 : 8) : t.w > .7 ? 22 : 20);
-      const b = el('button', { onclick: () => { S.button = id; if (id === 'lamp_one') S.objRot = null; if (id === 'board') S.objRot = null; setTool(id === 'lamp_one' ? S.kept[id] || 'obj:emb_spot_white_white' : S.kept[id] || narrowEdge(id) || id); }, title: t.icao ? t.hint : '' }, c, t.n); b.dataset.tool = id; b.setAttribute('aria-pressed', 'false'); $('palette').append(b);
+      const b = el('button', { onclick: () => { S.button = id; if (id === 'lamp_one' || id === 'lamp_pair') S.objRot = null; if (id === 'board') S.objRot = null; setTool(id === 'lamp_one' ? S.kept[id] || 'obj:emb_spot_white_white' : S.kept[id] || narrowEdge(id) || id); }, title: t.icao ? t.hint : '' }, c, t.n); b.dataset.tool = id; b.setAttribute('aria-pressed', 'false'); $('palette').append(b);
     }
   }
 }
@@ -2665,7 +2676,7 @@ function drawProps() {
       ...[['main', 'Through routes'], ['end', 'To parking']].map(([k, n]) => { const s = routeSize(t.net[k], v => { t.net[k] = v; canvas.focus(); }); s.firstChild.textContent = n; return s; }), el('p', { textContent: 'A wide aircraft needs a wide route all the way from the runway. Then put a parking spot on each red ring.' }));
     else if (t.miss) box.append(...missedBox());
     else if (t.auto) box.append(el('p', { textContent: 'Click on a painted line in the photo: it is drawn to its end.' }), el('p', { textContent: 'Or drag a box: all lines inside are drawn.' }), ...autoBox(t), el('p', { textContent: 'Roofs, fences and letters can look like paint. Draw the box close around the lines, and check them.' }));
-    else if (t.write) box.append(row('Text', el('input', { type: 'text', value: t.text, size: 14, maxLength: 24, oninput: e => { t.text = e.target.value; draw(); } })), t.write === 'mixed' ? row('Ready ones', el('select', { onchange: e => { t.text = e.target.value; canvas.focus(); refresh(); } }, el('option', { value: '', textContent: 'Choose…' }), ...[['<B>', 'Letter, arrow on both sides'], ['<B', 'Letter, arrow left'], ['B>', 'Letter, arrow right'], ['| B>', 'Bar, letter, arrow right'], ['<B |', 'Arrow left, letter, bar'], ['<A | H2B1>', 'Two directions with a bar'], ['[C1] <C> [C1]', 'Black, yellow, black'], ['<C [B] C>', 'Yellow, black, yellow']].map(([v, n]) => el('option', { value: v, textContent: n + ':  ' + v })))) : row('Second line', el('input', { type: 'text', value: t.text2 || '', size: 14, maxLength: 24, oninput: e => { t.text2 = e.target.value; draw(); } })), el('p', { textContent: t.hint + ' Letters, digits, dot, dash and slash work.' + (/yellow|black|mixed|blue|green|orange/.test(t.write) ? ' Arrows: type < > ^ or ( and ) for slanted ones.' : '') }), el('p', { textContent: 'Click on the map to place it. It follows the nearest yellow line; use "Turn by" to turn it.' }));
+    else if (t.write) box.append(row('Text', el('input', { type: 'text', value: t.text, size: 14, maxLength: 24, oninput: e => { t.text = e.target.value; draw(); } })), t.write === 'mixed' ? row('Ready ones', el('select', { onchange: e => { t.text = e.target.value; canvas.focus(); refresh(); } }, el('option', { value: '', textContent: 'Choose…' }), ...[['<B>', 'Letter, arrow on both sides'], ['<B', 'Letter, arrow left'], ['B>', 'Letter, arrow right'], ['| B>', 'Bar, letter, arrow right'], ['<B |', 'Arrow left, letter, bar'], ['<A | H2B1>', 'Two directions with a bar'], ['[C1] <C> [C1]', 'Black, yellow, black'], ['<C [B] C>', 'Yellow, black, yellow'], ['B^', 'Letter, arrow straight on'], ['(B', 'Letter, slanted arrow left'], ['B)', 'Letter, slanted arrow right'], ['↙M)', 'Letter, slanted arrows down and up']].map(([v, n]) => el('option', { value: v, textContent: n + ':  ' + v })))) : row('Second line', el('input', { type: 'text', value: t.text2 || '', size: 14, maxLength: 24, oninput: e => { t.text2 = e.target.value; draw(); } })), ...(/yellow|black|mixed|blue|green|orange/.test(t.write) ? [row('Add an arrow', el('span', {}, ...['←', '→', '↑', '↓', '↖', '↗', '↙', '↘'].map(v => btn(v, () => { t.text += v; canvas.focus(); refresh(); }, { title: 'Puts this arrow at the end of the text' }))))] : []), el('p', { textContent: t.hint + ' Letters, digits, dot, dash and slash work.' + (/yellow|black|mixed|blue|green|orange/.test(t.write) ? ' Arrows: type < > ^ or ( and ) for slanted ones.' : '') }), el('p', { textContent: 'Click on the map to place it. It follows the nearest yellow line; use "Turn by" to turn it.' }));
     else if (t.pad) box.append(...padBox(S.tool, () => { canvas.focus(); refresh(); }), ...(t.text === undefined ? [] : countBox(t)), el('p', { textContent: 'Click on the map to place it. You can change the sizes afterwards too.' }));
     else if (t.board) box.append(...boardBox(t.board, v => { Object.assign(t.board, v); canvas.focus(); refresh(); }), row('Heading °', num(S.objRot, v => { S.objRot = (v % 360 + 360) % 360; canvas.focus(); draw(); }, { placeholder: 'auto' })), el('p', { textContent: 'Click on the map to place it. It stands upright beside the taxiway; the drawing shows its face lying on the ground, on the side from where you read it. Turn it with the green dot.' }));
     else if (t.lit || t.papi) box.append(...litBox(t));
