@@ -1443,6 +1443,7 @@ function penSpot(w, straight) {
   return [a[0] + l * Math.cos(g), a[1] + l * Math.sin(g)];
 }
 function drawDraft() {
+  for (const q of looseJoints()) { const p = toScreen(q); ctx.beginPath(); ctx.arc(p[0], p[1], 8, 0, 7); ctx.lineWidth = 3; ctx.strokeStyle = '#ff9d3c'; ctx.stroke(); }
   if (S.snap && S.mouse) { const p = toScreen(S.snap); ctx.beginPath(); ctx.arc(p[0], p[1], 9, 0, 7); ctx.lineWidth = 2; ctx.strokeStyle = '#00e5ff'; ctx.stroke(); }
   if (!S.tool || !S.mouse || TYPES[S.tool].auto) return;
   const t = TYPES[S.tool], pen = S.drag && S.drag.kind === 'pen', D = S.draft && S.draft.pts, here = pen ? D[S.drag.i] : S.draft ? penSpot(toWorld(S.mouse), S.shift) : S.snap || toWorld(S.mouse);
@@ -1459,7 +1460,7 @@ function drawDraft() {
   else if (t.write) signItems(S.tool, here, lineRot(here), undefined, undefined, undefined, undefined, S.redEdge).sort((a, b) => !a.pts - !b.pts).forEach(i => i.pts ? drawLine(ctx, typeOf(i), i.pts.map(toScreen), S.view.k) : drawSymbol(ctx, typeOf(i), toScreen(i.at), i.rot, S.view.k));
   else if (t.board) { const p = toWorld(S.mouse); for (const i of boardItems(p, litRot(p), t.board)) drawSymbol(ctx, typeOf(i), toScreen(i.at), i.rot, S.view.k); }
   else if (t.lit || t.papi) { for (const i of setOf(toWorld(S.mouse))) drawSymbol(ctx, typeOf(i), toScreen(i.at), i.rot, S.view.k); }
-  else if (t.obj) { const p = toWorld(S.mouse); drawSymbol(ctx, t, S.mouse, objectRot(p), S.view.k); }
+  else if (t.obj) { const p = toWorld(S.mouse), g = isGate({ type: S.tool }) && gateSpot(S.tool, p); drawSymbol(ctx, t, g ? toScreen(g.at) : S.mouse, g ? g.rot : objectRot(p), S.view.k); }
   else if (t.solo) { const i = soloSpot(toWorld(S.mouse)); ctx.beginPath(); for (const c of cornersOf(i, 0)) ctx.lineTo(...toScreen(c)); ctx.closePath(); ctx.lineWidth = 2; ctx.strokeStyle = t.c; ctx.stroke(); drawStand(i, toScreen(i.at)); const e = toScreen(entryOf(i)); ctx.beginPath(); ctx.arc(e[0], e[1], 4, 0, 7); ctx.fillStyle = t.c; ctx.fill(); }
   else if (t.zutritt || t.nowalk) drawSymbol(ctx, TYPES[t.zutritt ? zutrittType(t.zutritt) : nowalkType(t.nowalk)], toScreen(here), lineRot(here), S.view.k);
   else if (t.octagon || t.road) drawSymbol(ctx, TYPES[t.octagon ? octagonType(t.octagon) : roadType(t.road)], toScreen(here), lineRot(here), S.view.k);
@@ -1473,7 +1474,7 @@ function drawDraft() {
 /* ---------- editing ---------- */
 function commit(items, sel) {
   S.undo.push(S.items); if (S.undo.length > 200) S.undo.shift();
-  S.redo = []; S.items = followPlaces(S.items, items); if (sel) S.sel = new Set(sel);
+  S.redo = []; S.items = followGates(S.items, followPlaces(S.items, items)); if (sel) S.sel = new Set(sel);
   changed();
 }
 function changed() {
@@ -1804,6 +1805,7 @@ function snap(p, skip) {
       if (i) { const h = nearestOnSegment(p, P[i - 1], P[i]); if (h.d < od) { od = h.d; on = h.p; } }
     }
   }
+  if (isFence({ pts: [], layer: 'markings', type: S.tool || (byId(skip) || {}).type || '' })) { let gd = R * 1.6; for (const g of S.items) if (isGate(g) && visible(g)) for (const q of postsOf(g)) { const d = dist(p, q); if (d < gd) { gd = d; best = q; } } }      // a fence ends at the post of a gate
   const s = best || on; return s && s.slice(0, 3);
 }
 function hit(s) {
@@ -2229,6 +2231,98 @@ function cutLine(it, tool, old = []) {
   const t = TYPES[tool], line = { ...it, type: t.line }, n = t.icao ? icaoItems(line, t) : t.hold ? holdLines(line, t) : t.comb ? combLines(line, t) : t.zip ? zipped(line, ...t.cut) : cornered(line) ? boxDashes(line, ...t.cut) : dashes(line, path(line), ...t.cut), ids = n.map(i => i.id);
   S.cut = { it, tool, ids }; commit([...S.items.filter(i => !old.includes(i.id)), ...n], ids);
 }
+/* ---------- gates and fences ---------- */
+/* A fence has to end exactly at the post of a gate. A gate put on a fence opens it; when the gate is moved, turned or gets another size, the fence follows. */
+const isFence = i => !!i.pts && i.layer === 'markings' && !!(typeOf(i).arms || /fence/i.test(i.type));
+const postsOf = g => { const b = typeOf(g).box, a = g.rot * Math.PI / 180; return [b[0] + .08, b[2] - .08].map(x => [g.at[0] + x * Math.cos(a), g.at[1] - x * Math.sin(a), g.at[2]]); };
+const gateHalf = type => TYPES[type].box[2] - .08, GATE_NEAR = 4, JOINED = .1;
+const spread = (P, s) => pieceOf(P, 0, s).at(-1) || P[0];
+const endsOf = f => { const P = path(f); return [P[0], P[P.length - 1]]; };
+/* The fence with one end (k = 0 or 1) at p: a small difference moves the end, a larger one adds a straight piece. */
+function fenceTo(f, k, p) {
+  const P = f.pts.slice(), i = k ? P.length - 1 : 0, q = P[i], h = [p[0], p[1], q[2]];
+  if (dist(q, p) < .7 || P.length > 2 && dist(P[k ? i - 1 : 1], p) < dist(P[k ? i - 1 : 1], q) && dist(q, p) < 1.5) P[i] = [...h, ...q.slice(3)];
+  else { P[i] = [q[0], q[1], q[2], f.smooth ? 1 : 0, 0]; const n = [...h, f.smooth ? 1 : 0, 0]; k ? P.push(n) : P.unshift(n); }
+  return edit(f, { pts: P });
+}
+/* Where a new gate goes at p: into a gap between two fence ends, or onto a fence. Null: no fence here. */
+function gateSpot(type, p) {
+  if (!$('magnet').checked || S.objRot !== null) return null;
+  const half = gateHalf(type), F = S.items.filter(i => isFence(i) && visible(i) && editable(i)), reach = Math.max(1.5, Math.min(4, 14 / S.view.k));
+  const face = (a, b) => (Math.atan2(-(b[1] - a[1]), b[0] - a[0]) * 180 / Math.PI + 360) % 360, E = F.flatMap(f => endsOf(f));
+  let gap = null, gd = reach;
+  for (let i = 0; i < E.length; i++) for (let j = i + 1; j < E.length; j++) {
+    const l = dist(E[i], E[j]); if (l < 1 || l > 2 * half + 2 * GATE_NEAR || l < 2 * half - GATE_NEAR) continue;
+    if (F.some(f => { const P = path(f), e = endsOf(f); return e.includes(E[i]) && e.includes(E[j]) && lengthOf(P) < l + 1; })) continue;      // the two ends of one straight fence are no gap
+    const d = nearestOnSegment(p, E[i], E[j]).d; if (d < gd) { gd = d; gap = { at: [(E[i][0] + E[j][0]) / 2, (E[i][1] + E[j][1]) / 2], rot: face(E[i], E[j]) }; }
+  }
+  if (gap) return gap;
+  let best = null, bd = reach;
+  for (const f of F) { const P = path(f); let s = 0; for (let i = 1; i < P.length; i++) { const h = nearestOnSegment(p, P[i - 1], P[i]); if (h.d < bd) { bd = h.d; best = { P, s: s + dist(P[i - 1], h.p) }; } s += dist(P[i - 1], P[i]); } }
+  if (!best) return null;
+  /* both posts on the fence, also in a bend: the straight distance between them is the width of the gate */
+  const { P } = best, L = lengthOf(P); if (L < 2 * half) { const h = spread(P, best.s), b = spread(P, Math.min(L, best.s + .5)), a = spread(P, Math.max(0, best.s - .5)); return { at: h, rot: face(a, b) }; }
+  let a = Math.min(Math.max(0, best.s - half), L - 2 * half), lo = a, hi = L; const A = spread(P, a);
+  if (dist(A, spread(P, hi)) < 2 * half) { const h = spread(P, best.s), n = spread(P, Math.min(L, best.s + .5)), m = spread(P, Math.max(0, best.s - .5)); return { at: h, rot: face(m, n) }; }
+  lo = a + 2 * half - .001; let q = lo; while (q < L && dist(A, spread(P, q)) < 2 * half) q = Math.min(L, q + .25); hi = q; lo = Math.max(a, q - .25);
+  for (let n = 0; n < 24; n++) { const m = (lo + hi) / 2; dist(A, spread(P, m)) < 2 * half ? lo = m : hi = m; }
+  const B = spread(P, hi); return { at: [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2], rot: face(A, B) };
+}
+/* Opens every fence at these gates and brings the nearest fence ends to the posts. Gives the new list of pieces. */
+function joinGates(items, gates) {
+  let n = 0;
+  for (const g of gates) {
+    const posts = postsOf(g), half = gateHalf(g.type), swap = new Map();
+    for (const f of items) {
+      if (!isFence(f) || !editable(f)) continue;
+      const P = path(f), L = lengthOf(P); let s = 0, from = null; const cuts = [];
+      if (!P.some((p, i) => i && nearestOnSegment(g.at, P[i - 1], p).d < half + 1)) continue;
+      for (let i = 1; i < P.length; i++) {                     // the part of the fence inside the gate
+        const a = seenFrom(g, P[i - 1]), b = seenFrom(g, P[i]), l = dist(a, b); if (l < 1e-6) continue;
+        let u = 0, v = 1; for (const [k, w] of [[0, half], [1, 1.5]]) { const d = b[k] - a[k]; if (Math.abs(d) < 1e-9) { if (Math.abs(a[k]) > w) v = -1; continue; } const t = [(-w - a[k]) / d, (w - a[k]) / d].sort((x, y) => x - y); u = Math.max(u, t[0]); v = Math.min(v, t[1]); }
+        if (v > u) { const c = [s + u * l, s + v * l], z = cuts.at(-1); if (z && c[0] - z[1] < .01) z[1] = c[1]; else if (c[1] - c[0] > .02) cuts.push(c); }
+        s += l;
+      }
+      if (!cuts.length) continue;
+      const parts = []; from = 0; for (const [a, b] of cuts) { if (a - from > 1 && (!from || a - from > 3 * half)) parts.push([from, a]); from = b; }      // a short piece from one post to the other is the corner that the gate cuts off
+      if (L - from > 1) parts.push([from, L]);
+      swap.set(f.id, parts.map(([a, b], k) => { const line = inkLine(f.type, pieceOf(P, a, b)), q = { pts: line.pts.map(p => [p[0], p[1], p[2], 0, 0]), smooth: false }; return k ? { ...line, ...q } : edit(f, q); })); n++;
+    }
+    items = items.flatMap(i => swap.get(i.id) || [i]);
+    for (const p of posts) {
+      let best = null, bd = GATE_NEAR; const other = posts.find(q => q !== p);
+      if (items.some(f => isFence(f) && endsOf(f).some(e => dist(e, p) < .005))) continue;
+      for (const f of items) if (isFence(f) && editable(f)) endsOf(f).forEach((e, k) => { const d = dist(e, p); if (d < bd && d < dist(e, other) && !items.some(o => isGate(o) && o.id !== g.id && postsOf(o).some(q => dist(q, e) < JOINED))) { bd = d; best = { f, k }; } });
+      if (best) { const now = fenceTo(best.f, best.k, p); items = items.map(i => i.id === now.id ? now : i); if (bd > .02) n++; }
+    }
+  }
+  return { items, n };
+}
+/* The fence follows its gate. Fences that were changed by hand in the same step stay as they are. */
+function followGates(before, after, busy) {
+  const old = new Map(before.map(i => [i.id, i])), moves = [];
+  for (const b of after) { const a = b.at && isGate(b) && old.get(b.id); if (a && a !== b && isGate(a) && (dist(a.at, b.at) > .001 || a.rot !== b.rot || a.type !== b.type)) postsOf(a).forEach((p, k) => moves.push([p, postsOf(b)[k]])); }
+  if (!moves.length) return after;
+  return after.map(f => {
+    const a = old.get(f.id); if (!a || !isFence(f) || !editable(f) || (busy ? busy.has(f.id) : a !== f)) return f;
+    const P = a.pts.slice(); let hit = false;
+    for (const k of [0, P.length - 1]) { const m = moves.find(([p]) => dist(p, P[k]) < JOINED); if (m) { P[k] = [m[1][0], m[1][1], ...P[k].slice(2)]; hit = true; } }
+    return hit ? edit(a, { pts: P }) : f;
+  });
+}
+/* Posts that do not meet their fence: a fence end close by does not touch, or the fence runs on behind the gate. */
+function looseJoints() {
+  const L = S.items.filter(i => isFence(i) && visible(i)), E = L.flatMap(endsOf); if (!L.length) return [];
+  return S.items.filter(i => isGate(i) && visible(i)).flatMap(g => {
+    const posts = postsOf(g), [a, b] = posts, behind = [.25, .5, .75].some(u => { const q = [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u]; return L.some(f => path(f).some((p, i, P) => i && nearestOnSegment(q, P[i - 1], p).d < .5)); });
+    return posts.filter(p => { const d = Math.min(...E.map(e => dist(e, p))); return d > JOINED && (behind || d < GATE_NEAR); });
+  });
+}
+function joinNow(gates) {
+  const r = joinGates(S.items, gates.filter(visible)); if (!r.n) return message('Fences and gates already meet, or no fence end is within 4 m of a gate.');
+  commit(r.items); message(`${r.n} ${r.n === 1 ? 'place' : 'places'} joined: the fence now ends at the post of the gate. Ctrl+Z takes it back.`);
+}
+const joinBox = gates => { const all = S.items.filter(isGate), n = looseJoints().length; return !all.length ? [] : [...(gates ? [btn('Join the fence to ' + (gates.length > 1 ? 'these gates' : 'this gate'), () => joinNow(gates), { title: 'Opens the fence at the gate and brings the fence ends to the posts.' })] : []), ...(n || !gates ? [btn('Join all fences and gates', () => joinNow(all))] : []), ...(n ? [el('p', { textContent: `${n} ${n === 1 ? 'post has' : 'posts have'} a fence that does not end exactly there (orange rings).` })] : [])]; };
 function cutBox(tool, f) {
   if (TYPES[tool].icao) return icaoBox(TYPES[tool], f);
   if (TYPES[tool].hold) return holdBox(TYPES[tool], f);
@@ -2288,6 +2382,7 @@ canvas.addEventListener('pointerdown', e => {
     if (t.write) { const n = signItems(S.tool, p, lineRot(p), undefined, undefined, undefined, undefined, S.redEdge); if (n.length) commit([...S.items, ...n], n.map(i => i.id)); S.tool = countOn(S.tool); return refresh(); }
     if (t.board) { const n = boardItems(w, litRot(w), t.board); if (!n.length) message('Type a text first.'); else { commit([...S.items, ...n], n.map(i => i.id)); S.tool = null; } return refresh(); }
     if (t.lit || t.papi) { const n = setOf(w); if (!n.length) message(t.papi ? 'No runway for AI planes close to this place, or the editor needs a restart.' : 'Type a text first.'); else { commit([...S.items, ...n], n.map(i => i.id)); S.tool = null; } return refresh(); }
+    if (isGate({ type: S.tool })) { const g = gateSpot(S.tool, w), it = { id: newId(), layer: 'objects', src: null, dirty: true, type: S.tool, rot: g ? g.rot : objectRot(w), at: g ? [g.at[0], g.at[1], height(g.at)] : [w[0], w[1], height(w)] }; commit(g ? joinGates([...S.items, it], [it]).items : [...S.items, it], [it.id]); S.tool = null; message(g ? 'The fence is open here and ends at both posts. Move or turn the gate: the fence follows.' : ''); return refresh(); }
     if (t.obj) { const it = { id: newId(), layer: t.obj.mark ? 'markings' : 'objects', src: null, dirty: true, type: S.tool, rot: objectRot(w), at: [w[0], w[1], height(w)] }; commit([...S.items, it], [it.id]); S.tool = null; return refresh(); }
     if (t.solo) { const it = soloSpot(w); commit([...S.items, it], [it.id]); return refresh(); }      // the tool stays on for the next one
     if (t.spot) { const it = { id: newId(), layer: 'taxi', src: null, dirty: true, type: t.spot, rot: (lineRot(p) + 270) % 360, at: [p[0], p[1], p[2] || height(p)] }; commit([...S.items, it], [it.id]); S.tool = null; return refresh(); }
@@ -2338,7 +2433,7 @@ canvas.addEventListener('pointermove', e => {
   } else if (d.kind === 'turn' && (far || d.moved)) {
     d.moved = true; let deg = (Math.atan2(s[1] - d.c[1], s[0] - d.c[0]) - d.start) * 180 / Math.PI; deg = ((deg + 540) % 360) - 180;
     if (e.shiftKey) deg = Math.round(deg / 15) * 15;
-    d.deg = deg; S.items = d.before; const f = turned(d.items, deg, 1); S.items = replace(new Map(d.items.map(i => [i.id, edit(i, f(i))])));
+    d.deg = deg; S.items = d.before; const f = turned(d.items, deg, 1); S.items = followGates(d.before, replace(new Map(d.items.map(i => [i.id, edit(i, f(i))]))), new Set(d.items.map(i => i.id)));
   } else if (d.kind === 'size' && (far || d.moved)) {
     d.moved = true; const want = dist(w, d.sign.at) / halfOf(d.sign), zk = nearest(d.sign.look, want);
     if (zk !== d.zk) {
@@ -2361,7 +2456,7 @@ canvas.addEventListener('pointermove', e => {
       if (!d.made) { d.made = true; d.items = copies(d.items, () => ({})); S.items = [...S.items, ...d.items]; S.sel = new Set(d.items.map(i => i.id)); }
       S.step = [de, dn];
     }
-    S.items = replace(new Map(d.items.map(i => [i.id, edit(i, shift(i, de, dn))])));
+    S.items = replace(new Map(d.items.map(i => [i.id, edit(i, shift(i, de, dn))]))); if (!d.copy) S.items = followGates(d.before, S.items, new Set(d.items.map(i => i.id)));
   }
   const ll = toLonLat(w[0] + ORIGIN_E, w[1] + ORIGIN_N), g = swissGrid(...ll);
   $('coords').textContent = `E ${g[0].toFixed(1)}  N ${g[1].toFixed(1)}`;
@@ -2680,7 +2775,7 @@ function drawProps() {
     else if (t.pad) box.append(...padBox(S.tool, () => { canvas.focus(); refresh(); }), ...(t.text === undefined ? [] : countBox(t)), el('p', { textContent: 'Click on the map to place it. You can change the sizes afterwards too.' }));
     else if (t.board) box.append(...boardBox(t.board, v => { Object.assign(t.board, v); canvas.focus(); refresh(); }), row('Heading °', num(S.objRot, v => { S.objRot = (v % 360 + 360) % 360; canvas.focus(); draw(); }, { placeholder: 'auto' })), el('p', { textContent: 'Click on the map to place it. It stands upright beside the taxiway; the drawing shows its face lying on the ground, on the side from where you read it. Turn it with the green dot.' }));
     else if (t.lit || t.papi) box.append(...litBox(t));
-    else if (t.obj) box.append(...(S.button === 'lamp_one' ? [lampKind()] : []), ...(isGate({ type: S.tool }) ? [gateBox(S.tool, v => { S.tool = v; canvas.focus(); refresh(); })] : []), el('p', { textContent: 'Click on the map to place it. Enter: place another one like it.' + (t.obj.front ? ' The green edge with the arrow is the ' + (t.obj.door === 'Door' ? 'door' : 'front') + ' side.' : '') + (t.obj.doors ? ' The white numbers are the door numbers; zoom in if you do not see them.' : '') }), row('Heading °', num(S.objRot, v => { S.objRot = (v % 360 + 360) % 360; canvas.focus(); draw(); }, { placeholder: 'auto' })), el('p', { textContent: 'Size: ' + [t.box[2] - t.box[0], t.box[3] - t.box[1], t.box[4]].map(v => v.toFixed(1)).join(' x ') + ' m (width, length, height).' }));
+    else if (t.obj) box.append(...(S.button === 'lamp_one' ? [lampKind()] : []), ...(isGate({ type: S.tool }) ? [gateBox(S.tool, v => { S.tool = v; canvas.focus(); refresh(); }), el('p', { textContent: 'Click on a fence: the gate turns into it and the fence opens by itself. It also fits into a gap between two fences.' }), ...joinBox()] : []), el('p', { textContent: 'Click on the map to place it. Enter: place another one like it.' + (t.obj.front ? ' The green edge with the arrow is the ' + (t.obj.door === 'Door' ? 'door' : 'front') + ' side.' : '') + (t.obj.doors ? ' The white numbers are the door numbers; zoom in if you do not see them.' : '') }), row('Heading °', num(S.objRot, v => { S.objRot = (v % 360 + 360) % 360; canvas.focus(); draw(); }, { placeholder: 'auto' })), el('p', { textContent: 'Size: ' + [t.box[2] - t.box[0], t.box[3] - t.box[1], t.box[4]].map(v => v.toFixed(1)).join(' x ') + ' m (width, length, height).' }));
     else if (t.click) return box.append(el('p', { textContent: t.hint }), el('p', { textContent: 'You can change all sizes after the click. The photo is right when it differs. Enter: place another one.' }), btn('Stop drawing', () => setTool(null)));
     else if (t.size) box.append(el('p', { textContent: 'Click on the map to place it.' }));
     else if (t.icao !== 'lamps') box.append(...[...(paintOf(S.tool) === null ? [] : ['Ctrl and click on a painted line: drawn by itself, in this type. Ctrl and drag a box: all lines of this colour.']), 'Click: straight line with a sharp corner.', 'Click and drag: curve.', 'After a curve, click its point again: straight from there.', 'Shift: steps of 45°.', 'Crooked box: click it, then "Make rectangular".', 'Square: draw one side, press Enter and Esc, then "Box to the left" or "right".', 'Click the first point: close the shape.', 'Enter: finish and draw the next one. Esc: stop drawing.', 'Double-click or right mouse button: finish and change this line.'].map(t => el('p', { textContent: t })));
@@ -2718,7 +2813,7 @@ function drawProps() {
   if (overlaps().some(i => c.includes(i))) box.append(el('p', { textContent: 'This parking spot lies on another one (orange boxes). The TDK reports a collision. Choose a smaller size or move it away.' }));
   if (c.some(i => i.at) && c.every(i => /^(stand|taxiway)_/.test(i.type) && !/_na$/.test(i.type))) box.append(spotSize((c.find(i => i.at) || {}).type, v => change(c, i => ({ type: i.at ? v : routeOf(v) }))));
   if (c.length && c.every(i => i.at && /^stand_/.test(i.type))) box.append(el('p', { textContent: NOSE }), btn(c.length > 1 ? 'Turn all noses around' : 'Turn the nose around', () => change(c, i => ({ rot: (i.rot + 180) % 360 })), { title: 'The spot stays where it is; only the plane turns by 180°.' }));
-  if (c.every(isGate)) box.append(gateBox(c.every(i => i.type === it.type) && it.type, v => change(c, () => ({ type: v }))), el('p', { textContent: 'The middle of the gate stays where it is. Take one that is wider than the road or the plane.' }));
+  if (c.every(isGate)) box.append(gateBox(c.every(i => i.type === it.type) && it.type, v => change(c, () => ({ type: v }))), el('p', { textContent: 'The middle of the gate stays where it is, and a joined fence follows. Take one that is wider than the road or the plane.' }), ...joinBox(c));
   if (padChosen(c)) Object.assign(TYPES[S.pad.tool], { text: S.pad.text, text2: S.pad.text2 });
   if (padChosen(c)) return box.append(...padBox(S.pad.tool, remakePad), row('Turn by °', num(0, v => v && transform(c, v, 1))), el('p', { textContent: 'Drag it onto the photo, turn it with the green dot, and change the numbers until it fits. Enter: place another one.' }), btn('Delete', removeSelected, { className: 'danger' }));
   const runway = numberOf(c); if (runway) box.append(row('Runway number', el('input', { type: 'text', value: runway.text, size: 5, maxLength: 3, onchange: e => {
@@ -2755,6 +2850,7 @@ function drawProps() {
     if (corners.length) box.append(row(at === null ? 'Round all corners, m' : 'Round this corner, m', num(+((at === null ? corners[0] : it.pts[at])[4] || 0).toFixed(1), v => change([it], i => withRadius(i, at, Math.max(0, v))), { min: 0 })));
     if (t.side) box.append(el('p', { textContent: t.side }), btn('Flip side', () => change([it], i => ({ pts: [...i.pts].reverse() }))));
   }
+  if (c.every(isFence)) box.append(...joinBox());
   if (c.every(i => i.pts && typeOf(i).arms)) box.append(el('p', { textContent: ARMS }), el('p', { textContent: TALL }), btn('Turn sides', () => change(c, i => ({ pts: flip(i.pts) })), { title: 'The barbed wire leans to the other side.' }));
   if (one && !it.pts) box.append(row('Heading °', num(+it.rot.toFixed(2), v => change([it], () => ({ rot: (v % 360 + 360) % 360 })))));
   const spot = one && it.layer === 'objects' && editable(it) && spotOf(it);
