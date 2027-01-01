@@ -7,7 +7,8 @@ const canvas = $('map'), ctx = canvas.getContext('2d');
 /* ---------- what can be placed ---------- */
 const YELLOW = '#f2c200', WHITE = '#f4f4f0', RED = '#d02a22', BLACK = '#18140a';
 /* Our own paint colours. They need our own paint texture in the map: READY.colours is false until it is there. */
-const PAINTS = { blue: '#4669af', green: '#5aa087', orange: '#e2812f' }, paintName = c => ({ [WHITE]: 'white', ...Object.fromEntries(Object.entries(PAINTS).map(([k, v]) => [v, k])) })[c] || 'yellow', ownPaint = id => /^marking_((roof_|line_)?(blue|green|orange)_|dot_(blue|green|orange)|dot_[a-z]+_edge|warn_|nostop_|nopark_|octagon_|roadarrow_|zutritt_|nowalk_)/.test(id);
+const PAINTS = { blue: '#4669af', green: '#5aa087', orange: '#e2812f' }, WHITE_INK = Object.keys(PAINTS).map(k => k + 'white'), boxOf = k => k.replace(/(.)white$/, '$1'),      // bluewhite: blue box, white letters
+  paintName = c => ({ [WHITE]: 'white', ...Object.fromEntries(Object.entries(PAINTS).map(([k, v]) => [v, k])) })[c] || 'yellow', ownPaint = id => /^marking_((roof_|line_)?(blue|green|orange)(white)?_|dot_(blue|green|orange)|dot_[a-z]+_edge|warn_|nostop_|nopark_|octagon_|roadarrow_|zutritt_|nowalk_)/.test(id);
 const TYPES = {
   auto: { n: 'Automatic lines', g: 'Taxi lines', c: '#5dff8f', w: .3, tool: true, auto: true, colours: [true, true, true], as: ['', '', ''] },
   marking_taxi: { n: 'Taxi centreline', g: 'Taxi lines', c: YELLOW, w: .3 },
@@ -69,6 +70,7 @@ Object.assign(TYPES, {
   rpoint: { n: 'Red sign with a point', g: 'Signs', c: '#a8323f', size: 1.6, write: 'red', roof: true, text: 'HOT REF', hint: 'For example HOT REF or HOT GUN. At most 9 letters.' },
   rnum: { n: 'Red sign with a point, number', g: 'Signs', c: '#a8323f', size: 1.6, write: 'red', roof: true, chars: [' ', '1', ' '], text: '1', hint: 'The number reads towards the point. For example 1 or 2.' },
   ...Object.fromEntries(Object.entries(PAINTS).map(([k, c]) => [k[0] + 'point', { n: `${k[0].toUpperCase() + k.slice(1)} sign with a point`, g: 'Signs', c, size: 1.6, write: k, roof: true, text: { blue: '70', green: '80', orange: '90' }[k], hint: 'For example 70, 90 or 70/90. At most 9 letters.' }])),
+  ...Object.fromEntries(WHITE_INK.map(k => [k[0] + 'wpoint', { n: `${k[0].toUpperCase() + boxOf(k).slice(1)} sign with a point, white text`, g: 'Signs', c: PAINTS[boxOf(k)], size: 1.6, write: k, roof: true, text: 'G3', hint: 'For example G3. At most 9 letters.' }])),
   warn: { n: 'Warning triangle with plane', g: 'Signs', c: '#a8323f', size: 2, tool: true, warn: { side: 200, way: 'left' } },
   halt: { n: 'No stopping / no parking', g: 'Signs', c: '#4669af', size: 3, tool: true, halt: { size: 300, kind: 'nostop' } },
   octagon: { n: 'STOP sign', g: 'Signs', c: '#a8323f', size: 2.1, tool: true, octagon: { size: 210, word: true } },
@@ -77,6 +79,7 @@ Object.assign(TYPES, {
   nowalk: { n: 'No pedestrians', g: 'Signs', c: '#a8323f', size: 1, tool: true, nowalk: { size: 100 } },
   dot: { n: 'Round dot with white edge', g: 'Signs', c: PAINTS.blue, size: 1.15, tool: true, dot: { colour: 'blue', edge: true, auto: true, zk: '' } },
   ...Object.fromEntries(Object.entries(PAINTS).map(([k, c]) => [k, { n: `${k[0].toUpperCase() + k.slice(1)} box, black text`, g: 'Signs', c, size: 1.6, write: k, text: 'MAX SPAN', hint: 'One line of text, and more in the second line.' }])),
+  ...Object.fromEntries(WHITE_INK.map(k => [k, { n: `${k[0].toUpperCase() + boxOf(k).slice(1)} box, white text`, g: 'Signs', c: PAINTS[boxOf(k)], size: 1.6, write: k, text: 'G3', hint: 'One line of text, and more in the second line.' }])),
   mixed: { n: 'Taxiway sign with arrows, yellow and black boxes', g: 'Signs', c: YELLOW, size: 3, write: 'mixed', text: '<C [B] C>', hint: 'Yellow boxes, black letters. < or <- is an arrow to the left, > or -> to the right. Write [B] for a black box, [ B ] for a wider one, {10} for a red one, and A | B for a thin line between two boxes.' },
   helipad: { n: 'Helipad, circle with H', g: 'Signs', c: YELLOW, size: 9.6, pad: 'circle', text: '', dashed: false, joined: true, dashes: { n: ['Number of dashes', 15], l: ['Dash length, m', 1.3] }, fields: { circle: ['Circle, m', 9.6], line: ['Circle line, m', .3], h: ['H height, m', 4.5], w: ['H width, m', 2.7], bar: ['H line, m', .6] } },
   ringtext: { n: 'Circle with text, HOT REF', g: 'Signs', c: YELLOW, size: 11, pad: 'ring', icon: 3.6, text: 'HOT', text2: 'REF', fields: { circle: ['Circle, m', 11.2], line: ['Circle line, m', .6], size: ['Letter height, m', 2.2] } },
@@ -101,12 +104,12 @@ Object.assign(TYPES, {
 for (const c of ['yellow', 'red', ...Object.keys(PAINTS)]) for (let n = 1; n < 10; n++) TYPES[`marking_roof_${c}_${n}`] = { n: `Point on top, ${n} letters`, g: 'Signs', c: TYPES[c].c, size: .5, sign: 'roof', kin: c, wide: n * .42, sub: true };
 /* Letters at 100 %, in metres: width, height, stroke, from letter to letter, from line to line. The same numbers as in make_signs.py. */
 const LETTERS = { stand: { w: .75, h: 2.4, b: .2, step: 1, line: 2.9 }, wide: { w: 1.32, h: 1.7, b: .34, step: 1.56, line: 2.14 }, yellow: { w: .3, h: 1.2, b: .075, step: .42, line: 1.6 }, red: { w: .34, h: 1.05, b: .115, step: .42, line: 1.6 }, black: { w: .3, h: 1.2, b: .075, step: .42, line: 1.6 }, white: { w: .75, h: 1.7, b: .2, step: 1, line: 2.3 } };
-for (const k in PAINTS) LETTERS[k] = LETTERS.yellow;
+for (const k of [...Object.keys(PAINTS), ...WHITE_INK]) LETTERS[k] = LETTERS.yellow;
 const isOpen = kind => kind === 'stand' || kind === 'wide' || kind === 'white';      // letters straight on the ground, a space is a gap
 /* A small m after a digit stays small (18.3m). */
 const CHARS = { m: 'meter', '.': 'dot', '-': 'dash', '/': 'slash', ' ': 'space', '↑': 'up', '←': 'left', '→': 'right', '↗': 'upright', '↖': 'upleft' };
-for (const ch of '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ.-/ m↑←→↗↖') for (const k of ['stand', 'wide', 'white', 'yellow', 'red', 'black', ...Object.keys(PAINTS)]) if ('↑←→↗↖'.includes(ch) ? k === 'yellow' || k === 'black' || k in PAINTS : ch !== ' ' || !isOpen(k))
-  TYPES[`marking_${k}_${CHARS[ch] || ch.toLowerCase()}`] = { n: `${k === 'stand' ? 'Stand number' : k === 'wide' ? 'Wide letter' : k === 'white' ? 'White letter' : k === 'red' ? 'Red box' : k === 'black' ? 'Black box' : k in PAINTS ? k[0].toUpperCase() + k.slice(1) + ' box' : 'Yellow box'} ${ch === ' ' ? '(space)' : ch}`, g: 'Signs', c: (TYPES[k] || TYPES.yellow).c, size: LETTERS[k].h, sign: k, char: ch, sub: true };
+for (const ch of '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ.-/ m↑←→↗↖') for (const k of ['stand', 'wide', 'white', 'yellow', 'red', 'black', ...Object.keys(PAINTS), ...WHITE_INK]) if ('↑←→↗↖'.includes(ch) ? k === 'yellow' || k === 'black' || boxOf(k) in PAINTS : ch !== ' ' || !isOpen(k))
+  TYPES[`marking_${k}_${CHARS[ch] || ch.toLowerCase()}`] = { n: `${k === 'stand' ? 'Stand number' : k === 'wide' ? 'Wide letter' : k === 'white' ? 'White letter' : k === 'red' ? 'Red box' : k === 'black' ? 'Black box' : boxOf(k) in PAINTS ? k[0].toUpperCase() + boxOf(k).slice(1) + (k in PAINTS ? ' box' : ' box, white') : 'Yellow box'} ${ch === ' ' ? '(space)' : ch}`, g: 'Signs', c: (TYPES[k] || TYPES.yellow).c, size: LETTERS[k].h, sign: k, char: ch, sub: true };
 /* The same signs in other sizes: name + _s, _l or _x. */
 const SIZES = { s: ['Small, 70 %', .7], '': ['Normal', 1], l: ['Large, 150 %', 1.5], x: ['Very large, 200 %', 2] };
 /* Finer steps. Painted at Meiringen, measured in the photo: stand circle 17 = 128 %, red box 01-19 = 240 %. */
@@ -325,7 +328,7 @@ const isLight = t => TYPES[t] && TYPES[t].g === 'Lights';
 const S = {
   code: null, base: {}, ground: [], items: [], undo: [], redo: [], sel: new Set(), point: null, tool: null, draft: null,
   hidden: new Set(), locked: new Set(['g:' + TAXI]), closed: new Set(GROUPS.concat('Other', TAXI)), layers: [],
-  view: { e: 0, n: 0, k: 1 }, mouse: null, snap: null, drag: null, number: '04', button: null, kept: {}, apart: 5, copies: 1, step: [3, -3], wide: {}, signSize: { mixed: 'x', stand: 'p128', paint: 'p80', red: 'p240', yellow: 'l', black: 'l', ypoint: 'l', rpoint: 'l', rnum: 'l', bpoint: 'l', gpoint: 'l', opoint: 'l', blue: 'l', green: 'l', orange: 'l', white: '', marking_no_vehicles: '', marking_no_entry: 'p110' }, saveTimer: 0, edits: 0, tileError: false, objRot: null, real: [], realSel: new Set(),
+  view: { e: 0, n: 0, k: 1 }, mouse: null, snap: null, drag: null, number: '04', button: null, kept: {}, apart: 5, copies: 1, step: [3, -3], wide: {}, signSize: { ...Object.fromEntries(WHITE_INK.flatMap(k => [[k, 'p175'], [k[0] + 'wpoint', 'p175']])), mixed: 'x', stand: 'p128', paint: 'p80', red: 'p240', yellow: 'l', black: 'l', ypoint: 'l', rpoint: 'l', rnum: 'l', bpoint: 'l', gpoint: 'l', opoint: 'l', blue: 'l', green: 'l', orange: 'l', white: '', marking_no_vehicles: '', marking_no_entry: 'p110' }, saveTimer: 0, edits: 0, tileError: false, objRot: null, real: [], realSel: new Set(),
 };
 let nextId = 1;
 const newId = () => 'n' + Date.now().toString(36) + (nextId++);
@@ -1113,7 +1116,7 @@ function drawSign(c, t, k) {
   if (t.sign === 'roof') { const r = t.wide / 2 * k + .3; c.beginPath(); c.moveTo(-r, .25 * k + .3); c.lineTo(0, -.25 * k); c.lineTo(r, .25 * k + .3); return c.fill(); }
   if (t.sign === 'entry') { c.fillRect(-1.85 * k, -1.85 * k, 3.7 * k, 3.7 * k); c.fillStyle = WHITE; circle(1.28, .25); return c.fillRect(-.68 * k, -.14 * k, 1.35 * k, .27 * k); }
   const { w, h, b } = LETTERS[t.sign];
-  if (!isOpen(t.sign)) { c.fillRect(-.21 * k - .3, -.8 * k, .42 * k + .6, 1.6 * k); c.fillStyle = { red: WHITE, black: YELLOW }[t.sign] || BLACK; }
+  if (!isOpen(t.sign)) { c.fillRect(-.21 * k - .3, -.8 * k, .42 * k + .6, 1.6 * k); c.fillStyle = { red: WHITE, black: YELLOW }[t.sign] || (WHITE_INK.includes(t.sign) ? WHITE : BLACK); }
   if (h * k < 4 || t.char === ' ') return;
   const seg = FONT[CHARS[t.char] || t.char.toLowerCase()]; if (!seg) return;
   c.strokeStyle = c.fillStyle; c.lineWidth = b * k; c.lineCap = 'square'; c.lineJoin = 'miter'; c.miterLimit = 1.42; c.beginPath();
@@ -1156,13 +1159,13 @@ function signItems(kind, p, rot, words = TYPES[kind].text + (TYPES[kind].text2 ?
   if (TYPES[kind].roof) kind = TYPES[kind].write; words = arrowsIn(words);
   const ring = kind === 'stand'; if (kind === 'paint' || ring) kind = wide ? 'wide' : 'stand';
   if (roof) words = words.split('\n')[0].trim().slice(0, 9);
-  const pad = roof && (kind === 'yellow' || kind === 'red' || kind in PAINTS) && words.length < 3 ? ' ' : '';                     // short stand numbers have room on both sides
+  const pad = roof && (kind === 'yellow' || kind === 'red' || boxOf(kind) in PAINTS) && words.length < 3 ? ' ' : '';                     // short stand numbers have room on both sides
   const lines = words.replace(/[<>^()]/g, x => ({ '<': '←', '>': '→', '^': '↑', '(': '↖', ')': '↗' })[x]).replace(/[a-ln-z]|(?<!\d)m/g, x => x.toUpperCase()).split('\n').map(l => [...pad + (isOpen(kind) || roof ? l.trim() : l) + pad].filter(ch => ch === ' ' || TYPES[markName(kind, ch)])).filter(l => l.length), step = LETTERS[kind].step * SIZES[zk][1], a = rot * Math.PI / 180, up = p[2] || height(p);
   const put = (type, right, top = 0, turn = 0) => ({ id: newId(), layer: 'markings', src: null, dirty: true, type: 'marking_' + type + (zk && '_' + zk), rot: turn ? (rot + turn) % 360 : rot, at: [p[0] + right * Math.cos(a) + top * Math.sin(a), p[1] - right * Math.sin(a) + top * Math.cos(a), up] });
   return [...(ring ? [put('stand_circle', 0)] : []), ...lines.flatMap((l, n) => {
     const top = ((lines.length - 1) / 2 - n) * pitch(kind) * SIZES[zk][1];
     return l.map((ch, i) => put(markName(kind, ch).slice(8), (i - (l.length - 1) / 2) * step, top, turnOf(ch))).filter(i => TYPES[i.type]);
-  }), ...(roof && lines.length ? [put(`roof_${kind}_${Math.min(9, lines[0].length)}`, 0, 1.05 * SIZES[zk][1])] : [])];
+  }), ...(roof && lines.length ? [put(`roof_${boxOf(kind)}_${Math.min(9, lines[0].length)}`, 0, 1.05 * SIZES[zk][1])] : [])];
 }
 /* A helipad or a framed number: made of our own lines, so every size is possible. S.pad remembers the pieces placed last. */
 function padItems(tool, p, rot) {
@@ -1259,7 +1262,7 @@ function lineRot(p) {
 /* All letters that belong to the same sign: neighbours with the same direction, close together. */
 function wordOf(it) {
   const found = [it], reach = t => t.z * (t.sign === 'ring' ? 2.5 : t.sign === 'stand' ? 2.1 : t.sign === 'wide' ? 3.2 : t.sign === 'white' ? 2.1 : t.sign === 'roof' ? 1.2 : .55);
-  const kin = t => t.kin || (t.sign === 'ring' || t.sign === 'wide' ? 'stand' : t.sign), same = (s, t) => kin(s) === kin(t) && (s.z === t.z || kin(s) === 'stand');      // only parts of one kind and size make one sign
+  const kin = t => t.kin || (t.sign === 'ring' || t.sign === 'wide' ? 'stand' : t.sign), same = (s, t) => (kin(s) === kin(t) || (s.kin || t.kin) && boxOf(kin(s)) === boxOf(kin(t))) && (s.z === t.z || kin(s) === 'stand');      // only parts of one kind and size make one sign
   const turn = it.rot * Math.PI / 180, sn = Math.sin(turn), cs = Math.cos(turn);
   const below = (a, b, t) => { const e = b.at[0] - a.at[0], n = b.at[1] - a.at[1], gap = pitch(t.sign) * t.z; return t.sign !== 'ring' && t.sign === typeOf(a).sign && t.z === typeOf(a).z && Math.abs(Math.abs(e * sn + n * cs) - gap) < .02 * t.z && Math.abs(e * cs - n * sn) < .6 * t.z; };
   for (const a of found) for (const b of S.items) { const t = typeOf(b); if (t.sign && t.sign !== 'entry' && same(typeOf(a), t) && !found.includes(b) && Math.abs(Math.cos((a.rot - b.rot) * Math.PI / 180)) > .99 && (dist(a.at, b.at) < Math.max(reach(t), reach(typeOf(a))) || below(a, b, t))) found.push(b); }
@@ -2641,7 +2644,7 @@ function buildModels() {
       if (g === 'Swiss buildings') { const all = btn('Put all on their real spots', allOnSpots, { title: 'All Swiss buildings of this airport that stand within 15 m of their real spot. One undo brings them all back.' }); all.style.cssText = 'display:block;width:calc(100% - 16px);margin:4px 8px 8px;text-align:center'; out.push(all);
         const see = el('input', { type: 'checkbox', checked: seeBuildings, onchange: e => { seeBuildings = e.target.checked; localStorage.seeBuildings = seeBuildings ? '1' : ''; draw(); } }), lab = el('label', { title: 'Shows the lines under the buildings, so you can see and click them' }, see, ' See through buildings'); lab.style.cssText = 'display:block;margin:4px 8px 8px;cursor:pointer'; out.push(lab); }
     }
-    const id = idOf(m), b = m.box, size = id === gateType('airbase', 6) && TYPES[gateType('airbase', 4)] ? '1.2 to 10 m wide, for people and cars' : id === gateType('bar', 15) ? '6 to 30 m wide, for cars and planes' : m.arms ? 'line, 2 m high' : m.mark === 'line' ? `line, ${m.wide} m wide` : [b[2] - b[0], b[3] - b[1], ...(m.mark ? [] : [b[4]])].map(v => +v.toFixed(v < 10 ? 1 : 0)).join(' x ') + ' m';
+    const id = idOf(m), b = m.box, size = id === gateType('airbase', 6) && TYPES[gateType('airbase', 4)] ? '1.2 to 10 m wide, for people and cars' : id === gateType('bar', 15) ? '6 to 30 m wide, for cars and planes' : m.high ? `line, ${m.high} m high` : m.arms ? 'line, 2 m high' : m.mark === 'line' ? `line, ${m.wide} m wide` : [b[2] - b[0], b[3] - b[1], ...(m.mark ? [] : [b[4]])].map(v => +v.toFixed(v < 10 ? 1 : 0)).join(' x ') + ' m';
     const r = el('button', { onclick: () => { S.button = id; S.objRot = null; setTool(id); }, title: m.arms ? TALL : m.name }, el('img', m.pic.includes('s') ? { src: PICS + encodeURIComponent(m.name) + '.side.png', alt: '', loading: 'lazy' } : { hidden: true }), el('span', {}, m.title, el('small', { textContent: size })));
     r.dataset.tool = id; r.setAttribute('aria-pressed', S.tool === id); out.push(r);
   }
@@ -2670,7 +2673,7 @@ function buildPalette() {
     for (const [id, t] of Object.entries(TYPES).sort((a, b) => first(a[0]) - first(b[0]))) {
       if (t.g !== g || t.sub) continue;
       const c = el('canvas', { width: 92, height: 44 }), x = c.getContext('2d'); x.fillStyle = t.g === 'Lights' ? '#33402f' : '#55585a'; x.fillRect(0, 0, 92, 44);
-      if (t.write) t.write === 'paint' ? [...'abc'].forEach((q, i) => drawSymbol(x, TYPES['marking_stand_' + q], [46 + (i - 1) * 13, 22], 0, 11)) : (t.write === 'stand' ? ['marking_stand_circle', 'marking_stand_7'] : [0, 1, 2]).forEach((q, i) => t.write === 'stand' ? drawSymbol(x, TYPES[q], [46, 22], 0, 4.4) : drawSymbol(x, TYPES[`marking_${t.write === 'mixed' ? ['yellow', 'black', 'yellow'][i] : t.write}_${t.chars ? CHARS[t.chars[i]] || t.chars[i] : 'abc'[i]}`], [46 + (i - 1) * (t.write === 'white' ? 13 : 8.4), t.roof ? 26 : 22], 0, t.write === 'white' ? 13 : 20)), t.roof && drawSymbol(x, TYPES[`marking_roof_${t.write}_3`], [46, 5], 0, 20);
+      if (t.write) t.write === 'paint' ? [...'abc'].forEach((q, i) => drawSymbol(x, TYPES['marking_stand_' + q], [46 + (i - 1) * 13, 22], 0, 11)) : (t.write === 'stand' ? ['marking_stand_circle', 'marking_stand_7'] : [0, 1, 2]).forEach((q, i) => t.write === 'stand' ? drawSymbol(x, TYPES[q], [46, 22], 0, 4.4) : drawSymbol(x, TYPES[`marking_${t.write === 'mixed' ? ['yellow', 'black', 'yellow'][i] : t.write}_${t.chars ? CHARS[t.chars[i]] || t.chars[i] : 'abc'[i]}`], [46 + (i - 1) * (t.write === 'white' ? 13 : 8.4), t.roof ? 26 : 22], 0, t.write === 'white' ? 13 : 20)), t.roof && drawSymbol(x, TYPES[`marking_roof_${boxOf(t.write)}_3`], [46, 5], 0, 20);
       else if (t.pad) { const z = t.icon || { circle: 4.2, panel: 7 }[t.pad] || 10; drawPad(x, id, [0, 0, 1], 0, z, q => [46 + q[0] * z, 22 - q[1] * z]); }
       else if (t.zutritt) drawSymbol(x, TYPES.marking_zutritt_a_400, [46, 21], 0, 13);
       else if (t.nowalk) drawSymbol(x, TYPES.marking_nowalk_100, [46, 21], 0, 30);
