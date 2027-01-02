@@ -2027,7 +2027,7 @@ function drawEdge(W, H) {
 function linesOutside() {
   const R = groundEdge(), out = []; if (!R.length) return out;
   const off = p => { let on = false; for (const P of R) if (insideOf(P, p)) on = !on; return !on && !R.some(P => P.some((q, i) => nearestOnSegment(p, q, P[(i + 1) % P.length]).d <= 2)); };
-  for (const it of S.items) if (it.pts && it.layer === 'markings' && !/fence|rail|wall|patch/i.test(it.type + groupOf(it))) { const P = path(it), L = lengthOf(P), n = Math.max(1, Math.ceil(L / 3)); let k = 1, s = 0, hit = off(P[0]); for (let i = 1; i <= n && !hit; i++) { const want = L * i / n; while (k < P.length - 1 && s + dist(P[k - 1], P[k]) < want) { s += dist(P[k - 1], P[k]); k++; } const l = dist(P[k - 1], P[k]); hit = off(lerp(P[k - 1], P[k], l ? Math.min(1, (want - s) / l) : 0)); } if (hit) out.push(it.id); }
+  for (const it of S.items) if (it.pts && it.layer === 'markings' && !/fence|hedge|rail|wall|patch/i.test(it.type + groupOf(it))) { const P = path(it), L = lengthOf(P), n = Math.max(1, Math.ceil(L / 3)); let k = 1, s = 0, hit = off(P[0]); for (let i = 1; i <= n && !hit; i++) { const want = L * i / n; while (k < P.length - 1 && s + dist(P[k - 1], P[k]) < want) { s += dist(P[k - 1], P[k]); k++; } const l = dist(P[k - 1], P[k]); hit = off(lerp(P[k - 1], P[k], l ? Math.min(1, (want - s) / l) : 0)); } if (hit) out.push(it.id); }
   return out;
 }
 function outsideBox() {
